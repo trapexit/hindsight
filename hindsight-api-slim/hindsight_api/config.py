@@ -599,6 +599,7 @@ ENV_EMBEDDINGS_LOCAL_FORCE_CPU = "HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU"
 ENV_EMBEDDINGS_LOCAL_TRUST_REMOTE_CODE = "HINDSIGHT_API_EMBEDDINGS_LOCAL_TRUST_REMOTE_CODE"
 ENV_EMBEDDINGS_LOCAL_MAX_CONCURRENT = "HINDSIGHT_API_EMBEDDINGS_LOCAL_MAX_CONCURRENT"
 ENV_EMBEDDINGS_ONNX_MODEL_ID = "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID"
+ENV_EMBEDDINGS_ONNX_MODEL_REVISION = "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_REVISION"
 ENV_EMBEDDINGS_ONNX_MODEL_PATH = "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH"
 ENV_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH = "HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH"
 ENV_EMBEDDINGS_ONNX_FILE = "HINDSIGHT_API_EMBEDDINGS_ONNX_FILE"
@@ -613,6 +614,8 @@ ENV_EMBEDDINGS_ONNX_BATCH_SIZE = "HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE"
 ENV_EMBEDDINGS_ONNX_CPU_MEM_ARENA = "HINDSIGHT_API_EMBEDDINGS_ONNX_CPU_MEM_ARENA"
 ENV_EMBEDDINGS_ONNX_DEVICE = "HINDSIGHT_API_EMBEDDINGS_ONNX_DEVICE"
 ENV_EMBEDDINGS_ONNX_CUDA_DEVICE_ID = "HINDSIGHT_API_EMBEDDINGS_ONNX_CUDA_DEVICE_ID"
+ENV_EMBEDDINGS_OPENVINO_DEVICE = "HINDSIGHT_API_EMBEDDINGS_ONNX_OPENVINO_DEVICE"
+ENV_EMBEDDINGS_OPENVINO_CACHE_DIR = "HINDSIGHT_API_EMBEDDINGS_ONNX_OPENVINO_CACHE_DIR"
 ENV_EMBEDDINGS_TEI_URL = "HINDSIGHT_API_EMBEDDINGS_TEI_URL"
 ENV_EMBEDDINGS_TEI_BATCH_SIZE = "HINDSIGHT_API_EMBEDDINGS_TEI_BATCH_SIZE"
 ENV_EMBEDDINGS_OPENAI_API_KEY = "HINDSIGHT_API_EMBEDDINGS_OPENAI_API_KEY"
@@ -1473,6 +1476,7 @@ DEFAULT_EMBEDDINGS_LOCAL_FORCE_CPU = False  # Force CPU mode for local embedding
 DEFAULT_EMBEDDINGS_LOCAL_TRUST_REMOTE_CODE = False  # Security: disabled by default, required for some models
 DEFAULT_EMBEDDINGS_LOCAL_MAX_CONCURRENT = 4  # Threads that run the local model; each keeps its own native pools (#6110)
 DEFAULT_EMBEDDINGS_ONNX_MODEL_ID = "intfloat/multilingual-e5-small"
+DEFAULT_EMBEDDINGS_ONNX_MODEL_REVISION = None
 DEFAULT_EMBEDDINGS_ONNX_FILE = "onnx/model.onnx"
 DEFAULT_EMBEDDINGS_ONNX_MAX_TOKENS = 512
 DEFAULT_EMBEDDINGS_ONNX_POOLING = "mean"
@@ -1489,6 +1493,7 @@ DEFAULT_EMBEDDINGS_ONNX_BATCH_SIZE = 32
 DEFAULT_EMBEDDINGS_ONNX_CPU_MEM_ARENA = False  # Disable ONNX CPU memory arena to bound RSS
 DEFAULT_EMBEDDINGS_ONNX_DEVICE = "cpu"
 DEFAULT_EMBEDDINGS_ONNX_CUDA_DEVICE_ID = 0
+DEFAULT_EMBEDDINGS_OPENVINO_DEVICE = "GPU.0"
 DEFAULT_EMBEDDINGS_OPENAI_MODEL = "text-embedding-3-small"
 DEFAULT_EMBEDDINGS_OPENAI_BATCH_SIZE = 100
 # Texts per TEI /embed request, and the unit the client fans out over (see
@@ -1717,6 +1722,9 @@ DEFAULT_RERANKER_FLASHRANK_CPU_MEM_ARENA = False  # Disable ONNX CPU memory aren
 # reranker's default batch size.
 DEFAULT_RERANKER_FLASHRANK_BATCH_SIZE = 32
 # ONNX reranker. The model defaults to the local provider's, whose HF repo ships onnx/model.onnx.
+DEFAULT_RERANKER_ONNX_MODEL_REVISION = None
+DEFAULT_RERANKER_ONNX_DEVICE = "cpu"
+DEFAULT_RERANKER_OPENVINO_DEVICE = "GPU.0"
 DEFAULT_RERANKER_ONNX_FILE = "onnx/model.onnx"
 DEFAULT_RERANKER_ONNX_MAX_TOKENS = 512
 DEFAULT_RERANKER_ONNX_BATCH_SIZE = 32  # Pairs per forward pass; bounds peak memory like FlashRank's
@@ -3254,6 +3262,10 @@ class OnnxRerankerConfig:
     max_concurrent: int
     cpu_mem_arena: bool
     timeout: float
+    device: str
+    openvino_device: str
+    openvino_cache_dir: str | None
+    model_revision: str | None
 
     @classmethod
     def from_env(cls, base: str) -> "OnnxRerankerConfig":
@@ -3269,6 +3281,10 @@ class OnnxRerankerConfig:
             max_concurrent=_member_int(base, "ONNX_MAX_CONCURRENT", DEFAULT_RERANKER_ONNX_MAX_CONCURRENT),
             cpu_mem_arena=_member_bool(base, "ONNX_CPU_MEM_ARENA", DEFAULT_RERANKER_ONNX_CPU_MEM_ARENA),
             timeout=_member_float(base, "ONNX_TIMEOUT", DEFAULT_RERANKER_LOCAL_TIMEOUT),
+            device=_member_str(base, "ONNX_DEVICE", DEFAULT_RERANKER_ONNX_DEVICE),
+            openvino_device=os.getenv(base + "ONNX_OPENVINO_DEVICE", DEFAULT_RERANKER_OPENVINO_DEVICE),
+            openvino_cache_dir=_member_opt_str(base, "ONNX_OPENVINO_CACHE_DIR"),
+            model_revision=_member_opt_str(base, "ONNX_MODEL_REVISION"),
         )
 
 
@@ -3928,6 +3944,7 @@ class HindsightConfig:
     embeddings_local_trust_remote_code: bool
     embeddings_local_max_concurrent: int
     embeddings_onnx_model_id: str
+    embeddings_onnx_model_revision: str | None
     embeddings_onnx_model_path: str | None
     embeddings_onnx_tokenizer_name_or_path: str | None
     embeddings_onnx_file: str
@@ -3942,6 +3959,8 @@ class HindsightConfig:
     embeddings_onnx_cpu_mem_arena: bool
     embeddings_onnx_device: str
     embeddings_onnx_cuda_device_id: int
+    embeddings_openvino_device: str
+    embeddings_openvino_cache_dir: str | None
     embeddings_tei_url: str | None
     embeddings_openai_api_key: str | None
     embeddings_openai_model: str
@@ -5069,7 +5088,16 @@ class HindsightConfig:
                 )
 
         if main_embeddings == "onnx":
-            if importlib.util.find_spec("onnxruntime") is None or importlib.util.find_spec("transformers") is None:
+            if self.embeddings_onnx_device == "openvino":
+                if importlib.util.find_spec("openvino") is None or importlib.util.find_spec("transformers") is None:
+                    logger.warning(
+                        "OpenVINO ONNX embeddings provider configured, but 'openvino' and/or "
+                        "'transformers' is not installed. The API will fail at model init time. Either:\n"
+                        "  1. Install OpenVINO deps: pip install hindsight-api-slim[local-openvino]\n"
+                        "  2. Use a different embeddings provider, e.g. HINDSIGHT_API_EMBEDDINGS_PROVIDER=local "
+                        "or openai"
+                    )
+            elif importlib.util.find_spec("onnxruntime") is None or importlib.util.find_spec("transformers") is None:
                 logger.warning(
                     "ONNX embeddings provider configured, but 'onnxruntime' and/or "
                     "'transformers' is not installed. The API will fail at model init time. Either:\n"
@@ -5401,6 +5429,7 @@ class HindsightConfig:
                 getenv(ENV_EMBEDDINGS_LOCAL_MAX_CONCURRENT, str(DEFAULT_EMBEDDINGS_LOCAL_MAX_CONCURRENT))
             ),
             embeddings_onnx_model_id=getenv(ENV_EMBEDDINGS_ONNX_MODEL_ID, DEFAULT_EMBEDDINGS_ONNX_MODEL_ID),
+            embeddings_onnx_model_revision=getenv(ENV_EMBEDDINGS_ONNX_MODEL_REVISION) or None,
             embeddings_onnx_model_path=getenv(ENV_EMBEDDINGS_ONNX_MODEL_PATH) or None,
             embeddings_onnx_tokenizer_name_or_path=getenv(ENV_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH) or None,
             embeddings_onnx_file=getenv(ENV_EMBEDDINGS_ONNX_FILE, DEFAULT_EMBEDDINGS_ONNX_FILE),
@@ -5440,7 +5469,7 @@ class HindsightConfig:
             embeddings_onnx_device=_parse_optional_choice(
                 ENV_EMBEDDINGS_ONNX_DEVICE,
                 getenv(ENV_EMBEDDINGS_ONNX_DEVICE),
-                frozenset({"cpu", "cuda"}),
+                frozenset({"cpu", "cuda", "openvino"}),
             )
             or DEFAULT_EMBEDDINGS_ONNX_DEVICE,
             embeddings_onnx_cuda_device_id=_parse_non_negative_int(
@@ -5448,6 +5477,8 @@ class HindsightConfig:
                 getenv(ENV_EMBEDDINGS_ONNX_CUDA_DEVICE_ID),
                 DEFAULT_EMBEDDINGS_ONNX_CUDA_DEVICE_ID,
             ),
+            embeddings_openvino_device=getenv(ENV_EMBEDDINGS_OPENVINO_DEVICE, DEFAULT_EMBEDDINGS_OPENVINO_DEVICE),
+            embeddings_openvino_cache_dir=getenv(ENV_EMBEDDINGS_OPENVINO_CACHE_DIR) or None,
             embeddings_tei_url=getenv(ENV_EMBEDDINGS_TEI_URL),
             # Falls back to the shared LLM key, the way every other OpenAI-compatible
             # embeddings provider here does: one key configured once covers both.

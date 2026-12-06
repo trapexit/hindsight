@@ -262,8 +262,21 @@ async def test_onnx_embeddings_nan_startup_probe_fails_initialize():
 
 
 @pytest.mark.asyncio
-async def test_onnx_embeddings_downloads_external_data_sidecar_when_needed():
-    emb = OnnxEmbeddings(model_id="BAAI/bge-m3", onnx_file="onnx/model.onnx")
+@pytest.mark.parametrize(
+    ("tokenizer_name_or_path", "tokenizer_revision"),
+    [
+        (None, "fixed-revision"),
+        ("", "fixed-revision"),
+        ("separate/tokenizer", None),
+    ],
+)
+async def test_onnx_embeddings_downloads_external_data_sidecar_when_needed(tokenizer_name_or_path, tokenizer_revision):
+    emb = OnnxEmbeddings(
+        model_id="BAAI/bge-m3",
+        onnx_file="onnx/model.onnx",
+        model_revision="fixed-revision",
+        tokenizer_name_or_path=tokenizer_name_or_path,
+    )
     download = MagicMock(return_value="/hf/bge-m3")
     session = MagicMock(return_value=FakeOnnxSession())
     fake_hf = SimpleNamespace(snapshot_download=download)
@@ -289,7 +302,15 @@ async def test_onnx_embeddings_downloads_external_data_sidecar_when_needed():
     download.assert_called_once_with(
         repo_id="BAAI/bge-m3",
         allow_patterns=["onnx/model.onnx", "onnx/model.onnx_data"],
+        revision="fixed-revision",
     )
+    tokenizer_path = tokenizer_name_or_path or "BAAI/bge-m3"
+    if tokenizer_revision is None:
+        fake_transformers.AutoTokenizer.from_pretrained.assert_called_once_with(tokenizer_path)
+    else:
+        fake_transformers.AutoTokenizer.from_pretrained.assert_called_once_with(
+            tokenizer_path, revision=tokenizer_revision
+        )
     assert session.call_count == 1
     assert session.call_args.args == ("/hf/bge-m3/onnx/model.onnx",)
     assert session.call_args.kwargs["providers"] == ["CPUExecutionProvider"]
@@ -303,6 +324,7 @@ def test_create_embeddings_from_env_supports_onnx_provider():
     mock_config.query_embeddings = mock_config.passage_embeddings = None  # no split
     mock_config.embeddings_provider = "onnx"
     mock_config.embeddings_onnx_model_id = "intfloat/multilingual-e5-small"
+    mock_config.embeddings_onnx_model_revision = "e5-revision"
     mock_config.embeddings_onnx_model_path = "/models/e5/onnx/model.onnx"
     mock_config.embeddings_onnx_tokenizer_name_or_path = "/models/e5"
     mock_config.embeddings_onnx_file = "onnx/model.onnx"
@@ -317,6 +339,8 @@ def test_create_embeddings_from_env_supports_onnx_provider():
     mock_config.embeddings_onnx_cpu_mem_arena = False
     mock_config.embeddings_onnx_device = "cpu"
     mock_config.embeddings_onnx_cuda_device_id = 0
+    mock_config.embeddings_openvino_device = "GPU.0"
+    mock_config.embeddings_openvino_cache_dir = None
 
     with patch("hindsight_api.config.get_config", return_value=mock_config):
         emb = create_embeddings_from_env()
@@ -326,6 +350,7 @@ def test_create_embeddings_from_env_supports_onnx_provider():
     assert emb.model_id == "intfloat/multilingual-e5-small"
     assert emb.model_path == "/models/e5/onnx/model.onnx"
     assert emb.tokenizer_name_or_path == "/models/e5"
+    assert emb.model_revision == "e5-revision"
     assert emb.dimension == 384
     assert emb.batch_size == 16
     assert emb.cpu_mem_arena is False
@@ -395,6 +420,8 @@ def test_onnx_batch_size_and_arena_defaults(monkeypatch, _fresh_config):
     monkeypatch.delenv("HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE", raising=False)
     monkeypatch.delenv("HINDSIGHT_API_EMBEDDINGS_ONNX_CPU_MEM_ARENA", raising=False)
     monkeypatch.delenv("HINDSIGHT_API_EMBEDDINGS_ONNX_DEVICE", raising=False)
+    monkeypatch.delenv("HINDSIGHT_API_EMBEDDINGS_ONNX_OPENVINO_DEVICE", raising=False)
+    monkeypatch.delenv("HINDSIGHT_API_EMBEDDINGS_ONNX_OPENVINO_CACHE_DIR", raising=False)
     monkeypatch.delenv("HINDSIGHT_API_EMBEDDINGS_ONNX_CUDA_DEVICE_ID", raising=False)
 
     embeddings = create_embeddings_from_env()
@@ -405,3 +432,5 @@ def test_onnx_batch_size_and_arena_defaults(monkeypatch, _fresh_config):
     assert embeddings.cpu_mem_arena is False
     assert embeddings.device == "cpu"
     assert embeddings.cuda_device_id == 0
+    assert embeddings.openvino_device == "GPU.0"
+    assert embeddings.openvino_cache_dir is None

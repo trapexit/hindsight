@@ -14,6 +14,7 @@ import base64
 import contextvars
 import logging
 import os
+import re
 import socket
 import struct
 import threading
@@ -22,6 +23,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, cast
 from urllib.parse import parse_qs, urlparse, urlunparse
 
@@ -47,6 +49,7 @@ from ..config import (
     DEFAULT_EMBEDDINGS_ONNX_CUDA_DEVICE_ID,
     DEFAULT_EMBEDDINGS_ONNX_DEVICE,
     DEFAULT_EMBEDDINGS_OPENAI_MODEL,
+    DEFAULT_EMBEDDINGS_OPENVINO_DEVICE,
     DEFAULT_EMBEDDINGS_ZEROENTROPY_BATCH_SIZE,
     DEFAULT_EMBEDDINGS_ZEROENTROPY_DIMENSIONS,
     DEFAULT_EMBEDDINGS_ZEROENTROPY_ENCODING_FORMAT,
@@ -525,12 +528,69 @@ class LocalSTEmbeddings(Embeddings):
                 release_local_inference_memory(self._device_type)
 
 
-class OnnxEmbeddings(Embeddings):
-    """Local ONNX Runtime embeddings provider.
+class _OpenVinoExecutionSession:
+    """The small ONNX Runtime session surface used by the in-process ONNX providers.
 
-    This provider runs transformer embedding models in-process with ONNX Runtime,
-    avoiding a sidecar Ollama/TEI server or a remote embeddings API. It supports
-    sentence-transformer style mean pooling and E5-style asymmetric prefixes.
+    A fresh infer request per run keeps concurrent inference calls independent;
+    a compiled OpenVINO model is shareable, but one infer request is not.
+    """
+
+    def __init__(self, compiled: Any, device_name: str):
+        self._compiled = compiled
+        self.device_name = device_name
+        self.execution_devices = tuple(str(device) for device in compiled.get_property("EXECUTION_DEVICES"))
+        # ConstOutput may expose aliases. Keep every tokenizer-visible name;
+        # InferRequest resolves the aliases just as it resolves any_name.
+        self._inputs = tuple(SimpleNamespace(name=name) for port in compiled.inputs for name in port.get_names())
+
+    @classmethod
+    def compile(
+        cls,
+        core: Any,
+        model_path: str,
+        device: str,
+        cache_dir: str | None,
+        device_name: str,
+    ) -> "_OpenVinoExecutionSession":
+        # Intel GPUs may otherwise default to FP16, silently changing the vectors
+        # when an existing CPU ONNX deployment switches backends.
+        config = {"INFERENCE_PRECISION_HINT": "f32"}
+        if cache_dir:
+            config["CACHE_DIR"] = cache_dir
+        compiled = core.compile_model(core.read_model(model_path), device, config=config)
+        return cls(compiled, device_name)
+
+    def get_inputs(self):
+        return self._inputs
+
+    def get_providers(self) -> list[str]:
+        return ["OpenVINOExecutionProvider"]
+
+    def run(self, output_names: list[str] | None, inputs: dict[str, Any]) -> list[Any]:
+        if output_names:
+            try:
+                output = self._compiled.output(output_names[0])
+            except RuntimeError as exc:
+                raise ValueError(f"ONNX output {output_names[0]!r} is not present in the OpenVINO model") from exc
+        else:
+            output = self._compiled.outputs[0]
+        if output.element_type.get_type_name() == "bf16":
+            raise ValueError(
+                f"OpenVINO output {output.any_name!r} uses BF16, whose tensor conversion is not safe for NumPy "
+                "in the pinned runtime. Export FP32 or FP16 model outputs, or select another output."
+            )
+        results = self._compiled.create_infer_request().infer(inputs)
+        import numpy as np
+
+        return [np.asarray(results[output])]
+
+
+class OnnxEmbeddings(Embeddings):
+    """Local ONNX embeddings on ONNX Runtime or OpenVINO.
+
+    This provider runs transformer embedding models in-process without an Ollama/TEI
+    sidecar or remote embeddings API. It preserves mean/CLS pooling and asymmetric
+    prefixes across both execution backends.
     """
 
     def __init__(
@@ -550,8 +610,12 @@ class OnnxEmbeddings(Embeddings):
         cpu_mem_arena: bool = DEFAULT_EMBEDDINGS_ONNX_CPU_MEM_ARENA,
         device: str = DEFAULT_EMBEDDINGS_ONNX_DEVICE,
         cuda_device_id: int = DEFAULT_EMBEDDINGS_ONNX_CUDA_DEVICE_ID,
+        openvino_device: str = DEFAULT_EMBEDDINGS_OPENVINO_DEVICE,
+        openvino_cache_dir: str | None = None,
+        model_revision: str | None = None,
     ):
         self.model_id = model_id
+        self.model_revision = model_revision.strip() or None if model_revision else None
         self.model_path = model_path
         if model_path and tokenizer_name_or_path is None:
             logger.warning(
@@ -561,6 +625,7 @@ class OnnxEmbeddings(Embeddings):
                 model_id,
             )
         self.tokenizer_name_or_path = tokenizer_name_or_path or model_id
+        self._tokenizer_uses_model_repo = self.tokenizer_name_or_path == model_id
         self.onnx_file = onnx_file
         self.configured_dimensions = dimensions
         self.max_tokens = max_tokens
@@ -575,12 +640,22 @@ class OnnxEmbeddings(Embeddings):
             raise ValueError("ONNX embeddings batch_size must be >= 1")
         self.batch_size = batch_size
         self.cpu_mem_arena = cpu_mem_arena
-        if device not in {"cpu", "cuda"}:
-            raise ValueError("ONNX embeddings device must be 'cpu' or 'cuda'")
+        if device not in {"cpu", "cuda", "openvino"}:
+            raise ValueError("ONNX embeddings device must be 'cpu', 'cuda' or 'openvino'")
         if cuda_device_id < 0:
             raise ValueError("ONNX CUDA device ID must be >= 0")
         self.device = device
         self.cuda_device_id = cuda_device_id
+        self.openvino_device = openvino_device.strip().upper()
+        if device == "openvino":
+            if not self.openvino_device:
+                raise ValueError("ONNX OpenVINO device must not be empty")
+            if not re.fullmatch(r"CPU|GPU(?:\.[0-9]+)?", self.openvino_device):
+                raise ValueError(
+                    "ONNX OpenVINO device must explicitly select 'CPU', 'GPU', or 'GPU.<index>'; "
+                    "AUTO, MULTI, HETERO, and other implicit or composite targets are not supported"
+                )
+        self.openvino_cache_dir = openvino_cache_dir.strip() or None if openvino_cache_dir else None
         self._session = None
         self._tokenizer = None
         self._dimension: int | None = dimensions
@@ -599,10 +674,14 @@ class OnnxEmbeddings(Embeddings):
         if self._session is not None and self._tokenizer is not None:
             return
 
-        # Imports transformers; see LOCAL_MODEL_BUILD_LOCK.
+        # Imports transformers; see LOCAL_MODEL_BUILD_LOCK. OpenVINO consumes the
+        # ONNX graph directly, so it needs neither onnxruntime nor a converted IR.
         with LOCAL_MODEL_BUILD_LOCK:
             try:
-                import onnxruntime as ort
+                if self.device == "openvino":
+                    import openvino as ov
+                else:
+                    import onnxruntime as ort
                 from transformers import AutoTokenizer
             except ImportError as exc:
                 if self.device == "cuda":
@@ -611,9 +690,28 @@ class OnnxEmbeddings(Embeddings):
                         "with CUDA/cuDNN libraries. See docker/docker-compose/cuda-onnx/ for a custom image recipe; "
                         "the local-onnx extra alone installs the CPU runtime."
                     ) from exc
+                if self.device == "openvino":
+                    raise ImportError(
+                        "OpenVINO OnnxEmbeddings requires openvino and transformers. Install with: "
+                        "pip install 'hindsight-api-slim[local-openvino]'; see docker/docker-compose/openvino/ "
+                        "for an Intel GPU container recipe."
+                    ) from exc
                 raise ImportError(
                     "onnxruntime and transformers are required for OnnxEmbeddings. "
                     "Install with: pip install 'hindsight-api-slim[local-onnx]'"
+                ) from exc
+
+        # Resolve the explicit physical target before model/tokenizer downloads.
+        # AUTO/MULTI/HETERO are rejected by the constructor: they can silently
+        # execute on CPU when the requested GPU is unavailable.
+        if self.device == "openvino":
+            ov_core = ov.Core()
+            try:
+                openvino_device_name = ov_core.get_property(self.openvino_device, "FULL_DEVICE_NAME")
+            except Exception as exc:
+                raise RuntimeError(
+                    f"ONNX OpenVINO device {self.openvino_device!r} is unavailable before model loading. "
+                    f"Available devices: {ov_core.get_available_devices()}"
                 ) from exc
 
         # Reject a CPU-only runtime before downloading a potentially large graph.
@@ -643,10 +741,13 @@ class OnnxEmbeddings(Embeddings):
             # Some large ONNX exports, for example BAAI/bge-m3, store weights in
             # an external sidecar file next to model.onnx. Download both the
             # requested graph and its conventional *_data sidecar when present.
-            snapshot_dir = snapshot_download(
-                repo_id=self.model_id,
-                allow_patterns=[self.onnx_file, f"{self.onnx_file}_data"],
-            )
+            snapshot_kwargs = {
+                "repo_id": self.model_id,
+                "allow_patterns": [self.onnx_file, f"{self.onnx_file}_data"],
+            }
+            if self.model_revision is not None:
+                snapshot_kwargs["revision"] = self.model_revision
+            snapshot_dir = snapshot_download(**snapshot_kwargs)
             model_path = os.path.join(snapshot_dir, self.onnx_file)
 
         logger.info(
@@ -665,23 +766,51 @@ class OnnxEmbeddings(Embeddings):
         )
         # Imports transformers; see LOCAL_MODEL_BUILD_LOCK.
         with LOCAL_MODEL_BUILD_LOCK:
-            tokenizer = AutoTokenizer.from_pretrained(self.tokenizer_name_or_path)
-        # With the arena enabled (ORT's default) freed activation blocks are cached and
-        # never returned to the OS, so RSS ratchets up to the largest batch ever run and
-        # holds that plateau for the life of the process. The reranker disables it for
-        # the same reason (see FlashRankCrossEncoder).
-        session_options = ort.SessionOptions()
-        session_options.enable_cpu_mem_arena = self.cpu_mem_arena
-        bound_onnx_session(session_options)
-        try:
-            session = ort.InferenceSession(model_path, sess_options=session_options, providers=providers)
-        except Exception as exc:
-            if self.device != "cuda":
-                raise
-            raise RuntimeError(
-                f"ONNX CUDA session initialization failed for device {self.cuda_device_id}. "
-                "Check the model, CUDA/cuDNN libraries, driver, and visible device ID."
-            ) from exc
+            if self.model_revision is None or not self._tokenizer_uses_model_repo:
+                tokenizer = AutoTokenizer.from_pretrained(self.tokenizer_name_or_path)
+            else:
+                tokenizer = AutoTokenizer.from_pretrained(self.tokenizer_name_or_path, revision=self.model_revision)
+        if self.device == "openvino":
+            try:
+                # Graph parsing and GPU compilation can take seconds and must not
+                # block the event loop. Device errors are fatal: no CPU fallback.
+                session = await asyncio.to_thread(
+                    _OpenVinoExecutionSession.compile,
+                    ov_core,
+                    model_path,
+                    self.openvino_device,
+                    self.openvino_cache_dir,
+                    openvino_device_name,
+                )
+            except Exception as exc:
+                raise RuntimeError(
+                    f"ONNX OpenVINO session initialization failed for device {self.openvino_device!r}. "
+                    "Check the model, Intel GPU userspace, driver and device visibility. "
+                    "OpenVINO never falls back to CPU implicitly."
+                ) from exc
+            logger.info(
+                "Embeddings: OpenVINO compiled for %s (%s; execution devices: %s)",
+                self.openvino_device,
+                session.device_name,
+                session.execution_devices,
+            )
+        else:
+            # With the arena enabled (ORT's default) freed activation blocks are cached and
+            # never returned to the OS, so RSS ratchets up to the largest batch ever run and
+            # holds that plateau for the life of the process. The reranker disables it for
+            # the same reason (see FlashRankCrossEncoder).
+            session_options = ort.SessionOptions()
+            session_options.enable_cpu_mem_arena = self.cpu_mem_arena
+            bound_onnx_session(session_options)
+            try:
+                session = ort.InferenceSession(model_path, sess_options=session_options, providers=providers)
+            except Exception as exc:
+                if self.device != "cuda":
+                    raise
+                raise RuntimeError(
+                    f"ONNX CUDA session initialization failed for device {self.cuda_device_id}. "
+                    "Check the model, CUDA/cuDNN libraries, driver, and visible device ID."
+                ) from exc
         active_providers = session.get_providers()
         if self.device == "cuda":
             # A CUDA-capable wheel can still fail to load its libraries/device and ORT
@@ -696,7 +825,6 @@ class OnnxEmbeddings(Embeddings):
             # Prevent run() from rebuilding the session on CPU after an EP failure.
             # Normal graph partitioning (e.g. shape operations on CPU) stays enabled.
             session.disable_fallback()
-
         self._tokenizer = tokenizer
         self._session = session
         try:
@@ -724,10 +852,10 @@ class OnnxEmbeddings(Embeddings):
     async def encode(self, texts: list[str]) -> list[list[float]]:
         """Embed ``texts`` on a worker thread.
 
-        Tokenization and the synchronous ORT call run in-process, so a worker thread
+        Tokenization and the synchronous backend call run in-process, so a worker thread
         keeps the event loop free on either device; to_thread copies contextvars.
         The default executor is fine here, unlike LocalSTEmbeddings (#6110): ORT runs
-        on the session's own intra-op pool, so the calling thread grows no native pool.
+        on its own session pool and OpenVINO compilation/execution manages its workers.
         """
         return await asyncio.to_thread(self._encode_sync, texts)
 
@@ -2563,7 +2691,12 @@ def embedding_model_id(embeddings: Embeddings) -> str:
     # side only reads, so it is not part of what a re-embed's write guard compares.
     if isinstance(embeddings, SplitEmbeddings):
         embeddings = embeddings.passage
-    model = getattr(embeddings, "model_name", None) or getattr(embeddings, "model", None) or ""
+    if isinstance(embeddings, OnnxEmbeddings):
+        model = embeddings.model_id
+        if embeddings.model_revision:
+            model = f"{model}@{embeddings.model_revision}"
+    else:
+        model = getattr(embeddings, "model_name", None) or getattr(embeddings, "model", None) or ""
     return f"{embeddings.provider_name}:{model}:{embeddings.dimension}"
 
 
@@ -2633,6 +2766,7 @@ def _create_embeddings(config: "ConfigLike") -> Embeddings:
     elif provider == "onnx":
         return OnnxEmbeddings(
             model_id=config.embeddings_onnx_model_id,
+            model_revision=config.embeddings_onnx_model_revision,
             model_path=config.embeddings_onnx_model_path,
             tokenizer_name_or_path=config.embeddings_onnx_tokenizer_name_or_path,
             onnx_file=config.embeddings_onnx_file,
@@ -2647,6 +2781,8 @@ def _create_embeddings(config: "ConfigLike") -> Embeddings:
             cpu_mem_arena=config.embeddings_onnx_cpu_mem_arena,
             device=config.embeddings_onnx_device,
             cuda_device_id=config.embeddings_onnx_cuda_device_id,
+            openvino_device=config.embeddings_openvino_device,
+            openvino_cache_dir=config.embeddings_openvino_cache_dir,
         )
     elif provider == "openai":
         # Use dedicated embeddings API key, or fall back to LLM API key

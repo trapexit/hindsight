@@ -152,7 +152,7 @@ async def test_inference_error_propagates_without_reinitialization(ort_runtime):
 
 @pytest.mark.parametrize("device", ["xpu", "auto", ""])
 def test_invalid_device(device):
-    with pytest.raises(ValueError, match="device must be 'cpu' or 'cuda'"):
+    with pytest.raises(ValueError, match="device must be 'cpu', 'cuda' or 'openvino'"):
         embedder(device=device)
 
 
@@ -194,6 +194,11 @@ def test_device_environment_normalization(monkeypatch, device, device_id, expect
 
 
 def test_device_selection_is_static_configuration():
-    fields = {"embeddings_onnx_device", "embeddings_onnx_cuda_device_id"}
+    fields = {
+        "embeddings_onnx_device",
+        "embeddings_onnx_cuda_device_id",
+        "embeddings_openvino_device",
+        "embeddings_openvino_cache_dir",
+    }
     assert not fields & HindsightConfig.get_configurable_fields()
     assert fields <= HindsightConfig.get_static_fields()

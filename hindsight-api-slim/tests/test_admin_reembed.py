@@ -11,7 +11,12 @@ import pytest
 import pytest_asyncio
 
 from hindsight_api.admin.reembed import _vector_index_names, fact_embedding_text, finish_schema, reembed_schema
-from hindsight_api.engine.embeddings import EMBEDDING_MODEL_SETTING, Embeddings, embedding_model_id
+from hindsight_api.engine.embeddings import (
+    EMBEDDING_MODEL_SETTING,
+    Embeddings,
+    OnnxEmbeddings,
+    embedding_model_id,
+)
 from hindsight_api.migrations import run_migrations
 
 pytestmark = pytest.mark.memory_backend_incompatible
@@ -210,6 +215,16 @@ class SameSizeEmbeddings(HashEmbeddings):
         return [vector(f"v2 {t}") for t in texts]
 
 
+class RevisionOnnxEmbeddings(OnnxEmbeddings):
+    """Deterministic ONNX vectors with the same dimension at each pinned revision."""
+
+    def __init__(self, revision: str, model_id: str = "test/model"):
+        super().__init__(model_id=model_id, dimensions=DIM, model_revision=revision, passage_prefix="")
+
+    async def encode(self, texts: list[str]) -> list[list[float]]:
+        return [vector(f"{self.model_revision} {text}") for text in texts]
+
+
 async def _assert_every_vector_from(
     conn: asyncpg.Connection, s: str, ids: dict[str, str], vector_of: Callable[[str], list[float]]
 ) -> None:
@@ -280,6 +295,40 @@ async def test_a_rerun_after_the_swap_with_another_model_is_refused_until_finish
         assert (await reembed_schema(conn, pg0_db_url, schema, other)).status == "swapped"
         await _assert_every_vector_from(conn, schema, ids, lambda t: vector(f"v2 {t}"))
     finally:
+        await conn.close()
+
+
+@pytest.mark.asyncio
+async def test_onnx_revision_changes_shadow_identity_and_the_live_write_guard(pg0_db_url, schema):
+    conn = await asyncpg.connect(pg0_db_url)
+    side = await asyncpg.connect(pg0_db_url)
+    try:
+        ids = await _seed(conn, schema)
+        old = RevisionOnnxEmbeddings("old")
+        new = RevisionOnnxEmbeddings("new")
+        assert embedding_model_id(old) == "onnx:test/model@old:8"
+        assert embedding_model_id(new) == "onnx:test/model@new:8"
+        assert embedding_model_id(RevisionOnnxEmbeddings("old", model_id="other/model")) != embedding_model_id(old)
+
+        assert (await reembed_schema(conn, pg0_db_url, schema, old)).status == "swapped"
+        await finish_schema(conn, schema)
+        assert (await reembed_schema(conn, pg0_db_url, schema, new)).status == "swapped"
+        await _assert_every_vector_from(conn, schema, ids, lambda text: vector(f"new {text}"))
+
+        new_vec = "[" + ",".join(["0.5"] * DIM) + "]"
+        # A still-running old-revision API must not write into the new revision's vectors.
+        await side.execute("SELECT set_config($1, $2, false)", EMBEDDING_MODEL_SETTING, embedding_model_id(old))
+        with pytest.raises(asyncpg.PostgresError) as refused:
+            await side.execute(
+                f"UPDATE {schema}.memory_units SET embedding = $1::vector WHERE id = $2", new_vec, ids["fact"]
+            )
+        assert refused.value.sqlstate == "HS503"
+        await side.execute("SELECT set_config($1, $2, false)", EMBEDDING_MODEL_SETTING, embedding_model_id(new))
+        await side.execute(
+            f"UPDATE {schema}.memory_units SET embedding = $1::vector WHERE id = $2", new_vec, ids["fact"]
+        )
+    finally:
+        await side.close()
         await conn.close()
 
 

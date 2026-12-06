@@ -804,7 +804,7 @@ name = "coloredlogs"
 version = "15.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "humanfriendly" },
+    { name = "humanfriendly", marker = "sys_platform == 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/cc/c7/eed8f27100517e8c0e6b923d5f0845d0cb99763da6fdee00478f91db7325/coloredlogs-15.0.1.tar.gz", hash = "sha256:7c991aa71a4577af2f82600d8f8f3a89f936baeaf9b50a9c197da014e5bf16b0", size = 278520, upload-time = "2021-06-11T10:22:45.202Z" }
 wheels = [
@@ -1863,6 +1863,13 @@ local-onnx = [
     { name = "tokenizers" },
     { name = "transformers" },
 ]
+local-openvino = [
+    { name = "huggingface-hub" },
+    { name = "numpy" },
+    { name = "openvino" },
+    { name = "tokenizers" },
+    { name = "transformers" },
+]
 oracle = [
     { name = "oracledb" },
 ]
@@ -1917,6 +1924,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "huggingface-hub", marker = "extra == 'local-llm'", specifier = ">=0.20.0" },
     { name = "huggingface-hub", marker = "extra == 'local-onnx'", specifier = ">=0.20.0" },
+    { name = "huggingface-hub", marker = "extra == 'local-openvino'", specifier = ">=0.20.0" },
     { name = "json-repair", specifier = ">=0.63.2" },
     { name = "litellm", specifier = ">=1.109.0" },
     { name = "llama-cpp-python", extras = ["server"], marker = "extra == 'local-llm'", specifier = ">=0.3.0" },
@@ -1925,6 +1933,7 @@ requires-dist = [
     { name = "mlx-lm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'local-ml'", specifier = ">=0.31.1" },
     { name = "numpy", specifier = ">=1.26.0" },
     { name = "numpy", marker = "extra == 'local-onnx'", specifier = ">=1.26.0" },
+    { name = "numpy", marker = "extra == 'local-openvino'", specifier = ">=1.26.0" },
     { name = "obstore", specifier = ">=0.4.0" },
     { name = "onnxruntime", marker = "extra == 'local-onnx'", specifier = ">=1.17.0" },
     { name = "openai", specifier = ">=1.66.0" },
@@ -1934,6 +1943,7 @@ requires-dist = [
     { name = "opentelemetry-instrumentation-fastapi", specifier = ">=0.65b0" },
     { name = "opentelemetry-sdk", specifier = ">=1.44.0" },
     { name = "opentelemetry-semantic-conventions", specifier = ">=0.65b0" },
+    { name = "openvino", marker = "extra == 'local-openvino'", specifier = ">=2026.0.0" },
     { name = "oracledb", marker = "extra == 'oracle'", specifier = ">=2.5.0" },
     { name = "orjson", specifier = ">=3.11.0" },
     { name = "pg0-embedded", marker = "extra == 'embedded-db'", specifier = ">=0.18.1" },
@@ -1961,11 +1971,13 @@ requires-dist = [
     { name = "text2date", specifier = ">=0.1.3" },
     { name = "tokenizers", marker = "extra == 'local-ml'", specifier = ">=0.23.1,<0.24.0" },
     { name = "tokenizers", marker = "extra == 'local-onnx'", specifier = ">=0.23.1,<0.24.0" },
+    { name = "tokenizers", marker = "extra == 'local-openvino'", specifier = ">=0.23.1,<0.24.0" },
     { name = "toktok-rs", specifier = ">=0.5.0" },
     { name = "torch", marker = "extra == 'local-ml'", specifier = ">=2.11.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torchvision", marker = "extra == 'local-ml'", specifier = ">=0.26.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "transformers", marker = "extra == 'local-ml'", specifier = ">=5.22.1" },
     { name = "transformers", marker = "extra == 'local-onnx'", specifier = ">=5.22.1" },
+    { name = "transformers", marker = "extra == 'local-openvino'", specifier = ">=5.22.1" },
     { name = "typer", specifier = ">=0.9.0" },
     { name = "urllib3", specifier = ">=2.7.0" },
     { name = "uvicorn", specifier = ">=0.38.0" },
@@ -1973,7 +1985,7 @@ requires-dist = [
     { name = "winloop", marker = "sys_platform == 'win32'", specifier = ">=0.1.0" },
     { name = "wsproto", specifier = ">=1.0.0" },
 ]
-provides-extras = ["local-ml", "local-llm", "local-onnx", "embedded-db", "oracle", "all", "test"]
+provides-extras = ["local-ml", "local-llm", "local-onnx", "local-openvino", "embedded-db", "oracle", "all", "test"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2218,7 +2230,7 @@ name = "humanfriendly"
 version = "10.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pyreadline3" },
+    { name = "pyreadline3", marker = "sys_platform == 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/cc/3f/2c29224acb2e2df4d2046e4c73ee2662023c58ff5b113c4c1adac0886c43/humanfriendly-10.0.tar.gz", hash = "sha256:6b0b831ce8f15f7300721aa49829fc4e83921a9a301cc7f606be6686a2288ddc", size = 360702, upload-time = "2021-09-17T21:40:43.31Z" }
 wheels = [
@@ -2903,7 +2915,7 @@ name = "mlx"
 version = "0.31.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "mlx-metal" },
+    { name = "mlx-metal", marker = "sys_platform == 'darwin'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1e/d3/fcb8b9f645ae70b3295a353999c3c6c7a66fd43ed8aa716b13da12bf40d4/mlx-0.31.0-cp311-cp311-macosx_14_0_arm64.whl", hash = "sha256:285313eaeba425e58cbb3238c2d1a3894e6252d58f243ce56681d5419a568d6c", size = 575602, upload-time = "2026-02-27T23:49:19.314Z" },
@@ -2925,13 +2937,13 @@ name = "mlx-lm"
 version = "0.31.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "jinja2" },
-    { name = "mlx" },
-    { name = "numpy" },
-    { name = "protobuf" },
-    { name = "pyyaml" },
-    { name = "sentencepiece" },
-    { name = "transformers" },
+    { name = "jinja2", marker = "sys_platform == 'darwin'" },
+    { name = "mlx", marker = "sys_platform == 'darwin'" },
+    { name = "numpy", marker = "sys_platform == 'darwin'" },
+    { name = "protobuf", marker = "sys_platform == 'darwin'" },
+    { name = "pyyaml", marker = "sys_platform == 'darwin'" },
+    { name = "sentencepiece", marker = "sys_platform == 'darwin'" },
+    { name = "transformers", marker = "sys_platform == 'darwin'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/f9/3f5597c62bd5733ebb3c9f96c33f2065db16353d743b8548bb05a01b7dd3/mlx_lm-0.31.1.tar.gz", hash = "sha256:1b2362ea301427004e5dda43b9241d751d4cb80eba641f6b85b29fc493affac5", size = 285473, upload-time = "2026-03-11T02:02:57.466Z" }
 wheels = [
@@ -3289,12 +3301,12 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform == 'win32'",
 ]
 dependencies = [
-    { name = "coloredlogs" },
-    { name = "flatbuffers" },
-    { name = "numpy" },
-    { name = "packaging" },
-    { name = "protobuf" },
-    { name = "sympy" },
+    { name = "coloredlogs", marker = "sys_platform == 'win32'" },
+    { name = "flatbuffers", marker = "sys_platform == 'win32'" },
+    { name = "numpy", marker = "sys_platform == 'win32'" },
+    { name = "packaging", marker = "sys_platform == 'win32'" },
+    { name = "protobuf", marker = "sys_platform == 'win32'" },
+    { name = "sympy", marker = "sys_platform == 'win32'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/12/f1/cefacac137f7bb7bfba57c50c478150fcd3c54aca72762ac2c05ce0532c1/onnxruntime-1.20.1-cp311-cp311-win32.whl", hash = "sha256:a19bc6e8c70e2485a1725b3d517a2319603acc14c1f1a017dda0afe6d4665b41", size = 9813977, upload-time = "2024-11-21T00:49:00.519Z" },
@@ -3323,10 +3335,10 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "flatbuffers" },
-    { name = "numpy" },
-    { name = "packaging" },
-    { name = "protobuf" },
+    { name = "flatbuffers", marker = "sys_platform != 'win32'" },
+    { name = "numpy", marker = "sys_platform != 'win32'" },
+    { name = "packaging", marker = "sys_platform != 'win32'" },
+    { name = "protobuf", marker = "sys_platform != 'win32'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a7/e7/61b2768393646bd12e31eeb71958193f4e02c98c4980cf9289d19bbb4a8f/onnxruntime-1.31.0-cp311-cp311-macosx_14_0_arm64.whl", hash = "sha256:cbf1a7f6470ddfe9dbc781966af8ce4a10e1858d75a93f93cc6b9367c9587870", size = 20871717, upload-time = "2026-10-09T04:18:03.504Z" },
@@ -3577,6 +3589,54 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/4e/ef/5d5f6ba006c76853b38c4f64ae2aee8944895bdccd12407dde4e6e631757/opentelemetry_util_http-0.66b3.tar.gz", hash = "sha256:c5ae22cea7c05784cd903b2fabc51e8b2c7d7dea96dc5c1def8976e42d3d1326", size = 13483, upload-time = "2026-12-01T09:41:49.593Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a9/ed/09c1a3d32413fb47a43dfbb756bc04eacdd0ac1caa84a9ce7bc33356a361/opentelemetry_util_http-0.66b3-py3-none-any.whl", hash = "sha256:cc8ac5b422e1f4d999b97818f5c3a7818735a6bc1010c53279cdc2bfd835a62c", size = 8851, upload-time = "2026-12-01T09:41:14.823Z" },
+]
+
+[[package]]
+name = "openvino"
+version = "2026.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "openvino-telemetry" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/72/b2/eb878be5de476c29e5d8d0a71e896aa8f021df58979f574d5a6c224c19ae/openvino-2026.5.0-23836-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:15e743aa957b2330bfdf2357cde1cf112e3b1b34272122ff1695f1622e5bb0a1", size = 34545803, upload-time = "2026-11-30T09:50:54.562Z" },
+    { url = "https://files.pythonhosted.org/packages/48/b3/90bf319d724421f028e23a0ce175e4d4a7c18e7235e635cf95cc267a52a3/openvino-2026.5.0-23836-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:8cd1463a43b83c481f22dbdb661da9d8e8d8a59435a0f37ce2e877c624671778", size = 59633069, upload-time = "2026-11-30T09:50:58.627Z" },
+    { url = "https://files.pythonhosted.org/packages/77/34/0b8fa21cc26473234bfd8c4a20c4d97cc13d3f9f262694cd2727a2df37a7/openvino-2026.5.0-23836-cp311-cp311-manylinux_2_35_aarch64.whl", hash = "sha256:f3540dd4909b6eabc2386b0ff6d1cc0d959f04ceab209ff7937bff057e373a87", size = 31405883, upload-time = "2026-11-30T09:51:02.102Z" },
+    { url = "https://files.pythonhosted.org/packages/81/60/12412497e141867725ef3115f84a22ea62fc89e1e3a88e5c219c0e6a15a9/openvino-2026.5.0-23836-cp311-cp311-win_amd64.whl", hash = "sha256:cd08d30cc1838dbec03bd5c541a6d5edbf4f6b7ca1b5334b507d101de7ef2049", size = 86798510, upload-time = "2026-11-30T09:51:07.181Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/e6/70a1968be1dc55eac846553615f7e934ad1cfd53c63d95cbdbef2e5724c7/openvino-2026.5.0-23836-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:5610695f573834690d0ffe519dad048b10bf5a2ac482c24d0185fdaf534f2a5b", size = 34583934, upload-time = "2026-11-30T09:51:10.93Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/8e/5e8e7909ba473e5f1af07d0027daa903e7d81706a2cfac3acb8b070e884e/openvino-2026.5.0-23836-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:8b179ce58daa77b753e9fd50ca3029c9bbdf0bda073362bdd572bbaab39f6b68", size = 59645207, upload-time = "2026-11-30T09:51:14.816Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/c8/8bc63f8637a9e76874f48faa4177d0a98740ff5d6b4247c36b06481ed359/openvino-2026.5.0-23836-cp312-cp312-manylinux_2_35_aarch64.whl", hash = "sha256:2e4f8d51b009ee5a363037399bf443b7297781a471435c1a1866c83ef4886d9c", size = 31389896, upload-time = "2026-11-30T09:51:17.981Z" },
+    { url = "https://files.pythonhosted.org/packages/80/1d/8f02b1cbe13ba4b6479db1f7c2658bb55507d7f0afde616ded73eee71023/openvino-2026.5.0-23836-cp312-cp312-win_amd64.whl", hash = "sha256:230875c405c223e425bf979db09637f37e44cefe2897f5909c75a1a07b6a5c36", size = 86806678, upload-time = "2026-11-30T09:51:22.585Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/dc/95a4f76b23deebc7e37711514c46ea7dec4ed8d62d1c5b3679289a3d9f4e/openvino-2026.5.0-23836-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:d1748fff5d834a0dcdb6a716b3987bef7bdf6feee41d6ef64a558e60450c5b5e", size = 34584421, upload-time = "2026-11-30T09:51:26.334Z" },
+    { url = "https://files.pythonhosted.org/packages/98/e8/6cc822c1bd39c5dae7c3f64adda3bc2ebaf835570dbac674bba19ac4772a/openvino-2026.5.0-23836-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:97be34dd945786fba643ed3497adc881dff2bbe9d4777d4d02e8eae3f2357684", size = 59646007, upload-time = "2026-11-30T09:51:30.095Z" },
+    { url = "https://files.pythonhosted.org/packages/45/4e/14f72d4137fd4ec8b6b7051ef58345efb25f066b7b9d47c5c349a0ed8ed1/openvino-2026.5.0-23836-cp313-cp313-manylinux_2_35_aarch64.whl", hash = "sha256:4b13b0c311ce2958b7a74629ffab219fb6a24e8e1d4a991e47eafac3c2d5bcc7", size = 31390245, upload-time = "2026-11-30T09:51:33.897Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/40/16fb49e27db79ce58606c896f399fbe180afa477c4ae98b818595a733250/openvino-2026.5.0-23836-cp313-cp313-win_amd64.whl", hash = "sha256:c1880df70f8ed3cd03b7daf5f6e5c7c7b4cc88f087fc6c0578111c43d35bdaa1", size = 86806710, upload-time = "2026-11-30T09:51:38.615Z" },
+    { url = "https://files.pythonhosted.org/packages/fa/40/e58bcaae40ac612486c401f5348ee0a830e523a0ae6c8b3cf1105ff6eb22/openvino-2026.5.0-23836-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:027a5e745ba730643246df408b7342bed19d59416fdaeffd2b0a91f3dbd0fde7", size = 34558087, upload-time = "2026-11-30T09:51:42.029Z" },
+    { url = "https://files.pythonhosted.org/packages/da/a2/91aaafc937345a7285cf4cba505081c5eeb06b41caf4fdade8f7f6d873a9/openvino-2026.5.0-23836-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:c97e18886f1900b702e90f7e921a8dea1d4f6153b0069374e13b61b36c8f8838", size = 59648013, upload-time = "2026-11-30T09:51:46.117Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/77/715ae25935aa87b21fc0190b975701eed1b6832cf8873c1fc836529e6509/openvino-2026.5.0-23836-cp314-cp314-manylinux_2_35_aarch64.whl", hash = "sha256:f6a851f9897daeca217de1dd55d954dd6ea15c1a384abb41a37ce1a153557b2d", size = 31398709, upload-time = "2026-11-30T09:51:51.642Z" },
+    { url = "https://files.pythonhosted.org/packages/64/23/754f807ff7a00a5d0b19274866cfdfbbddef1baf01acc56c15eb832a2a84/openvino-2026.5.0-23836-cp314-cp314-win_amd64.whl", hash = "sha256:3ea7a6ef158bd7205dde05b6db69ecd6674b0f11632e73bbc0cdd0c9e26e4b93", size = 86808272, upload-time = "2026-11-30T09:51:56.182Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/57/bcf20faa7341311dfd11be1be70396a15e44346a713e11c816bfa8c3f46a/openvino-2026.5.0-23836-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:9a87f871ffcb5e9b087bcfe8bf731ab1c840edbc8fc40b4562976701bdb07927", size = 34792022, upload-time = "2026-11-30T11:10:10.186Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/9b/32de82e9f0652ae771db65d7df190fa090d76f533c304e0dd34e5e3fe88c/openvino-2026.5.0-23836-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:860dd20c6879e7a0432e1ff95070c51447b06e1e9646c8f158ceb7ab604ed06d", size = 59692273, upload-time = "2026-11-30T11:10:15.653Z" },
+    { url = "https://files.pythonhosted.org/packages/56/ba/a6a3e3f3f7f8b134377fee8d6e8f67d7dd644929903801a9838a6677d755/openvino-2026.5.0-23836-cp314-cp314t-manylinux_2_35_aarch64.whl", hash = "sha256:45d6596afe08223edb98615d465de0c08712ec5fd7472dbffb2dc4217b1928fc", size = 28498698, upload-time = "2026-11-30T11:10:20.24Z" },
+    { url = "https://files.pythonhosted.org/packages/b4/fb/5d10dc69a05f2f0c4efed49e850832ef074d8f3e7fd6d6c7677a2f4c3d14/openvino-2026.5.0-23836-cp314-cp314t-win_amd64.whl", hash = "sha256:252b51cdf682ebd07a3cb7de1250b450e23048d850cd4e9b65a8c37aca6b88d4", size = 86974156, upload-time = "2026-11-30T11:10:26.477Z" },
+    { url = "https://files.pythonhosted.org/packages/83/58/93fbc4402879a9740f62a3aa08a0748349afb531038867ffa7810811166b/openvino-2026.5.0-23836-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:0812547da537977cfa98fa7f7eb60c618012e65be84633e4487be00c639ed984", size = 34558201, upload-time = "2026-11-30T11:10:32.564Z" },
+    { url = "https://files.pythonhosted.org/packages/54/ce/503c32acbd7b3f4aa50d76a94afdb73eb238da834e2010cfb34b82393f2e/openvino-2026.5.0-23836-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:d7ec8e792ad1a6f7724bf8647f824f5cb2238442a336e62c09ef1cd38b056b3f", size = 59646932, upload-time = "2026-11-30T11:10:37.922Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/19/264ec87de79a13fda4ec0f674d5c687fc9b9c7567c55cd0870135307a069/openvino-2026.5.0-23836-cp315-cp315-manylinux_2_35_aarch64.whl", hash = "sha256:8eb2568139e36a664cdb495291135cf5535e010f4d8be8905fa9bcad3a23f778", size = 31399432, upload-time = "2026-11-30T11:10:42.441Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/29/a59e709be11dfc72622987de1c16889f1efc8196033556acdf2171ad9a78/openvino-2026.5.0-23836-cp315-cp315-win_amd64.whl", hash = "sha256:5de5144b79d3db0578a36a3be23ef099673afcd5bc65fad5a34018420d757c22", size = 86807860, upload-time = "2026-11-30T11:10:48.483Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/24/a6a5f4d2adccef0de0b278a464284c24161de646c22df754700890e94dbc/openvino-2026.5.0-23836-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:dc417ec5694bc164de928550b7d872a3d3e2174a61b3e10d563900824f7b3d85", size = 34791559, upload-time = "2026-11-30T11:10:53.556Z" },
+    { url = "https://files.pythonhosted.org/packages/79/fa/ac861c92d1491a44a0db33c938ada7ef3a2a35bd665764de3707da9ea8ee/openvino-2026.5.0-23836-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:5d5a75331252b7335ecbcb4c22cfd127bc4e67464473646894e61d10aeae4cb2", size = 59699626, upload-time = "2026-11-30T11:10:59.474Z" },
+    { url = "https://files.pythonhosted.org/packages/52/bf/8dae20d9f22ae0e6f4994141f439418c786f00a54d219d074487f113caaa/openvino-2026.5.0-23836-cp315-cp315t-manylinux_2_35_aarch64.whl", hash = "sha256:be1f5a416a55733b49aefef64a2ac583002046326c31bed347e05e9df8f7d393", size = 28498696, upload-time = "2026-11-30T11:11:04.048Z" },
+    { url = "https://files.pythonhosted.org/packages/45/de/5f71484226cfd5cc86b751f804e4d9c5e4c7931c1bdd17179e26224ce9e9/openvino-2026.5.0-23836-cp315-cp315t-win_amd64.whl", hash = "sha256:77cca65e1e8089918f40fa23851f713fd3ecc854904fceed3dc1989d398c0183", size = 86974657, upload-time = "2026-11-30T11:11:10.257Z" },
+]
+
+[[package]]
+name = "openvino-telemetry"
+version = "2026.5.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a2/bf/76920d5b652e4a7274f4d63e1e12daf2c8265ead36bba02be81563513c0a/openvino_telemetry-2026.5.1.tar.gz", hash = "sha256:52524b9c3b483c2fa78c9d542f4a181f26edeef6a07a21d0690a91e4eb7da1aa", size = 21709, upload-time = "2026-12-02T09:43:45.085Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ce/1b/9d0d1df4de2a1980a79568a7f2609a75c905112b6af3bd184ae5e548696e/openvino_telemetry-2026.5.1-py3-none-any.whl", hash = "sha256:84f5bebf40a70fd442c78fdd7b2c62087cee05594610c538c85917819a6a65cf", size = 28071, upload-time = "2026-12-02T09:43:44.161Z" },
 ]
 
 [[package]]
@@ -4160,10 +4220,10 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "annotated-types" },
-    { name = "pydantic-core", version = "2.41.5", source = { registry = "https://pypi.org/simple" } },
-    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" } },
-    { name = "typing-inspection", version = "0.4.2", source = { registry = "https://pypi.org/simple" } },
+    { name = "annotated-types", marker = "python_full_version < '3.15'" },
+    { name = "pydantic-core", version = "2.41.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
+    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
+    { name = "typing-inspection", version = "0.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/69/44/36f1a6e523abc58ae5f928898e4aca2e0ea509b5aa6f6f392a5d882be928/pydantic-2.12.5.tar.gz", hash = "sha256:4d351024c75c0f085a9febbb665ce8c0c6ec5d30e903bdb6394b7ede26aebb49", size = 821591, upload-time = "2025-11-26T15:11:46.471Z" }
 wheels = [
@@ -4172,7 +4232,7 @@ wheels = [
 
 [package.optional-dependencies]
 email = [
-    { name = "email-validator" },
+    { name = "email-validator", marker = "python_full_version < '3.15'" },
 ]
 
 [[package]]
@@ -4185,10 +4245,10 @@ resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "annotated-types" },
-    { name = "pydantic-core", version = "2.50.5", source = { registry = "https://pypi.org/simple" } },
-    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" } },
-    { name = "typing-inspection", version = "0.4.5", source = { registry = "https://pypi.org/simple" } },
+    { name = "annotated-types", marker = "python_full_version >= '3.15'" },
+    { name = "pydantic-core", version = "2.50.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+    { name = "typing-inspection", version = "0.4.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/8e/25/3ec212432a6031b65f043eaca9c820ddf87c0d0aa330023e64f79fcb5db6/pydantic-2.14.4.tar.gz", hash = "sha256:7c19f1d46f8accf55a4617a6116e1ade64840870f397b846a2c53fb9019414ba", size = 927354, upload-time = "2026-11-19T12:57:39.767Z" }
 wheels = [
@@ -4197,7 +4257,7 @@ wheels = [
 
 [package.optional-dependencies]
 email = [
-    { name = "email-validator" },
+    { name = "email-validator", marker = "python_full_version >= '3.15'" },
 ]
 
 [[package]]
@@ -4222,7 +4282,7 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" } },
+    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/71/70/23b021c950c2addd24ec408e9ab05d59b035b39d97cdc1130e1bce647bb6/pydantic_core-2.41.5.tar.gz", hash = "sha256:08daa51ea16ad373ffd5e7606252cc32f07bc72b28284b6bc9c6df804816476e", size = 460952, upload-time = "2025-11-04T13:43:49.098Z" }
 wheels = [
@@ -4324,7 +4384,7 @@ resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" } },
+    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/fb/63/0ceb815a7762576027ce388544c573d440574f95afb1302a2496b96db548/pydantic_core-2.50.5.tar.gz", hash = "sha256:1e740886083ff95530d694e6a3f09ed914bcf92a496d16acd307c6c3484fc36d", size = 523285, upload-time = "2026-11-19T12:56:38.067Z" }
 wheels = [
@@ -5331,8 +5391,8 @@ name = "secretstorage"
 version = "3.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cryptography" },
-    { name = "jeepney" },
+    { name = "cryptography", marker = "sys_platform != 'darwin' and sys_platform != 'win32'" },
+    { name = "jeepney", marker = "sys_platform != 'darwin' and sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/32/8a/ed6747b1cc723c81f526d4c12c1b1d43d07190e1e8258dbf934392fc850e/secretstorage-3.4.1.tar.gz", hash = "sha256:a799acf5be9fb93db609ebaa4ab6e8f1f3ed5ae640e0fa732bfea59e9c3b50e8", size = 19871, upload-time = "2025-11-11T11:30:23.798Z" }
 wheels = [
@@ -5628,8 +5688,8 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "regex" },
-    { name = "requests" },
+    { name = "regex", marker = "python_full_version < '3.15'" },
+    { name = "requests", marker = "python_full_version < '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/7d/ab/4d017d0f76ec3171d469d80fc03dfbb4e48a4bcaddaa831b31d526f05edc/tiktoken-0.12.0.tar.gz", hash = "sha256:b18ba7ee2b093863978fcb14f74b3707cdc8d4d4d3836853ce7ec60772139931", size = 37806, upload-time = "2025-10-06T20:22:45.419Z" }
 wheels = [
@@ -5687,8 +5747,8 @@ resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "regex" },
-    { name = "requests" },
+    { name = "regex", marker = "python_full_version >= '3.15'" },
+    { name = "requests", marker = "python_full_version >= '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/66/62/167a842aa0429d45f5e797354fd4343a96f6043d67d0513c675c7b8d36e6/tiktoken-0.14.0.tar.gz", hash = "sha256:231dec90efcdccf1b565a1416107736f1e09b1a08fe736ef9d6363e626d03874", size = 38898, upload-time = "2026-08-17T19:49:49.514Z" }
 wheels = [
@@ -5805,13 +5865,13 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "filelock" },
-    { name = "fsspec" },
-    { name = "jinja2" },
-    { name = "networkx" },
-    { name = "setuptools" },
-    { name = "sympy" },
-    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" } },
+    { name = "filelock", marker = "python_full_version < '3.15' and sys_platform == 'darwin'" },
+    { name = "fsspec", marker = "python_full_version < '3.15' and sys_platform == 'darwin'" },
+    { name = "jinja2", marker = "python_full_version < '3.15' and sys_platform == 'darwin'" },
+    { name = "networkx", marker = "python_full_version < '3.15' and sys_platform == 'darwin'" },
+    { name = "setuptools", marker = "python_full_version < '3.15' and sys_platform == 'darwin'" },
+    { name = "sympy", marker = "python_full_version < '3.15' and sys_platform == 'darwin'" },
+    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15' and sys_platform == 'darwin'" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0-cp311-cp311-macosx_14_0_arm64.whl", hash = "sha256:e76f9bcecc52b8ff711239a2f7547d5353df95878ab232f0773c1d95928b92f8", upload-time = "2026-07-08T12:26:13Z" },
@@ -5841,12 +5901,12 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform != 'darwin' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "filelock" },
-    { name = "fsspec" },
-    { name = "jinja2" },
-    { name = "networkx" },
-    { name = "setuptools" },
-    { name = "sympy" },
+    { name = "filelock", marker = "python_full_version >= '3.15' or sys_platform != 'darwin'" },
+    { name = "fsspec", marker = "python_full_version >= '3.15' or sys_platform != 'darwin'" },
+    { name = "jinja2", marker = "python_full_version >= '3.15' or sys_platform != 'darwin'" },
+    { name = "networkx", marker = "python_full_version >= '3.15' or sys_platform != 'darwin'" },
+    { name = "setuptools", marker = "python_full_version >= '3.15' or sys_platform != 'darwin'" },
+    { name = "sympy", marker = "python_full_version >= '3.15' or sys_platform != 'darwin'" },
     { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15' and sys_platform != 'darwin'" },
     { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
 ]
@@ -5892,9 +5952,9 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "numpy" },
-    { name = "pillow" },
-    { name = "torch", version = "2.13.0", source = { registry = "https://download.pytorch.org/whl/cpu" } },
+    { name = "numpy", marker = "python_full_version < '3.15' and sys_platform == 'darwin'" },
+    { name = "pillow", marker = "python_full_version < '3.15' and sys_platform == 'darwin'" },
+    { name = "torch", version = "2.13.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "python_full_version < '3.15' and sys_platform == 'darwin'" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torchvision-0.28.0-cp311-cp311-macosx_14_0_arm64.whl", hash = "sha256:83fe6c020866a85acd7d97deccc45ff11d66daf42916d04396a4309c66c0ccb8", upload-time = "2026-07-08T12:26:40Z" },
@@ -5924,9 +5984,9 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform != 'darwin' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "numpy" },
-    { name = "pillow" },
-    { name = "torch", version = "2.13.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" } },
+    { name = "numpy", marker = "python_full_version >= '3.15' or sys_platform != 'darwin'" },
+    { name = "pillow", marker = "python_full_version >= '3.15' or sys_platform != 'darwin'" },
+    { name = "torch", version = "2.13.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "python_full_version >= '3.15' or sys_platform != 'darwin'" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torchvision-0.28.0%2Bcpu-cp311-cp311-manylinux_2_28_aarch64.whl", hash = "sha256:22958193d72444ed7cbcc665ba4821a31e5279f9c4d1ad08520918b30896b78a", upload-time = "2026-07-08T12:26:39Z" },
@@ -6093,7 +6153,7 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" } },
+    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/55/e3/70399cb7dd41c10ac53367ae42139cf4b1ca5f36bb3dc6c9d33acdb43655/typing_inspection-0.4.2.tar.gz", hash = "sha256:ba561c48a67c5958007083d386c3295464928b01faa735ab8547c5692e87f464", size = 75949, upload-time = "2025-10-01T02:14:41.687Z" }
 wheels = [
@@ -6110,7 +6170,7 @@ resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" } },
+    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ff/50/0195198eb1d75bab716bb0a813abea4cc394bfa17a92a189f021a34859af/typing_inspection-0.4.5.tar.gz", hash = "sha256:7f16c411e7930dc79596d42ab44672a3fe5f60eb34b781a1647e7872363120c7", size = 81194, upload-time = "2026-11-04T14:13:23.774Z" }
 wheels = [

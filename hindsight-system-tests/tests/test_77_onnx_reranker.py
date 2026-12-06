@@ -1,11 +1,14 @@
-"""Recall reranked by a real cross-encoder running in-process on ONNX Runtime (#5567).
+"""Recall reranked by a real cross-encoder running in-process (#5567).
 
 Opt in with a local cross-encoder snapshot laid out like the Hugging Face repos
 (``onnx/model.onnx`` plus the tokenizer files at the root), e.g. the
 ``hindsight-ai/hs-rerank-1`` snapshot, via
-HINDSIGHT_TEST_ONNX_RERANKER_MODEL_DIR. Only the LLM and embedder are scripted
-through the HTTP stub; the tokenizer, ORT session, DB and API are real, so the
-ranking below is the model's, not the stub's.
+HINDSIGHT_TEST_ONNX_RERANKER_MODEL_DIR. Set
+HINDSIGHT_TEST_ONNX_RERANKER_OPENVINO_DEVICE=CPU to add pure OpenVINO execution
+without Intel GPU hardware. Explicit OpenVINO targets fail when unusable; they
+never silently fall back to ONNX Runtime CPU. Only the LLM and embedder are
+scripted through the HTTP stub; the tokenizer, selected execution backend, DB
+and API are real, so the ranking below is the model's, not the stub's.
 """
 
 import os
@@ -22,11 +25,12 @@ from hindsight_system_tests.payloads import consolidation, extracted, fact
 from hindsight_system_tests.server import HindsightServer
 
 MODEL_DIR = os.environ.get("HINDSIGHT_TEST_ONNX_RERANKER_MODEL_DIR")
+DEVICES = ["cpu"] + (["openvino"] if os.environ.get("HINDSIGHT_TEST_ONNX_RERANKER_OPENVINO_DEVICE") else [])
 pytestmark = pytest.mark.skipif(not MODEL_DIR, reason="requires a local ONNX cross-encoder snapshot")
 
 
-@pytest.fixture
-def onnx_reranker_server(stub_server, tmp_path) -> Iterator[HindsightServer]:
+@pytest.fixture(params=DEVICES)
+def onnx_reranker_server(request, stub_server, tmp_path) -> Iterator[HindsightServer]:
     root = Path(MODEL_DIR).resolve()
     server = start_hindsight_server(
         stub_url=stub_server.url,
@@ -36,6 +40,11 @@ def onnx_reranker_server(stub_server, tmp_path) -> Iterator[HindsightServer]:
             "HINDSIGHT_API_RERANKER_PROVIDER": "onnx",
             "HINDSIGHT_API_RERANKER_ONNX_MODEL_PATH": str(root / "onnx/model.onnx"),
             "HINDSIGHT_API_RERANKER_ONNX_TOKENIZER_NAME_OR_PATH": str(root),
+            "HINDSIGHT_API_RERANKER_ONNX_DEVICE": request.param,
+            "HINDSIGHT_API_RERANKER_ONNX_OPENVINO_DEVICE": os.environ.get(
+                "HINDSIGHT_TEST_ONNX_RERANKER_OPENVINO_DEVICE", "CPU"
+            ),
+            "HINDSIGHT_API_RERANKER_ONNX_OPENVINO_CACHE_DIR": str(tmp_path / "openvino-cache"),
             # Two pairs per pass, so the three candidates span more than one batch.
             "HINDSIGHT_API_RERANKER_ONNX_BATCH_SIZE": "2",
             "HINDSIGHT_API_RERANKER_ONNX_THREADS": "2",

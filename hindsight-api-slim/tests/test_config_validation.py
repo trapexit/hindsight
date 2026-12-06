@@ -1064,3 +1064,80 @@ def test_worker_reserved_and_legacy_both_set_is_rejected(monkeypatch):
 
     with pytest.raises(ValueError, match="RESERVED_SLOTS"):
         HindsightConfig.from_env()
+
+
+@pytest.mark.parametrize(
+    "device,missing_module",
+    [
+        ("openvino", "openvino"),
+        ("openvino", "transformers"),
+        ("cpu", "onnxruntime"),
+        ("cpu", "transformers"),
+        ("cuda", "onnxruntime"),
+        ("cuda", "transformers"),
+    ],
+)
+def test_onnx_dependency_preflight_matches_execution_backend(monkeypatch, caplog, device, missing_module):
+    from hindsight_api import config as config_module
+
+    monkeypatch.setenv("HINDSIGHT_API_LLM_PROVIDER", "mock")
+    monkeypatch.setenv("HINDSIGHT_API_EMBEDDINGS_PROVIDER", "onnx")
+    monkeypatch.setenv("HINDSIGHT_API_EMBEDDINGS_ONNX_DEVICE", device)
+    monkeypatch.setattr(
+        config_module.importlib.util,
+        "find_spec",
+        lambda name: None if name == missing_module else object(),
+    )
+
+    with caplog.at_level(logging.WARNING, logger=config_module.__name__):
+        config_module.HindsightConfig.from_env()
+
+    message = next(record.message for record in caplog.records if "embeddings provider configured" in record.message)
+    if device == "openvino":
+        assert "'openvino' and/or 'transformers'" in message
+        assert "pip install hindsight-api-slim[local-openvino]" in message
+        assert "local-onnx" not in message
+        assert "onnxruntime" not in message
+    else:
+        assert "'onnxruntime' and/or 'transformers'" in message
+        assert "pip install hindsight-api-slim[local-onnx]" in message
+        assert "local-openvino" not in message
+
+
+def test_openvino_dependency_preflight_does_not_require_onnxruntime(monkeypatch, caplog):
+    from hindsight_api import config as config_module
+
+    monkeypatch.setenv("HINDSIGHT_API_LLM_PROVIDER", "mock")
+    monkeypatch.setenv("HINDSIGHT_API_EMBEDDINGS_PROVIDER", "onnx")
+    monkeypatch.setenv("HINDSIGHT_API_EMBEDDINGS_ONNX_DEVICE", "openvino")
+
+    def find_spec(name):
+        if name == "onnxruntime":
+            raise AssertionError("OpenVINO preflight must not probe onnxruntime")
+        return object()
+
+    monkeypatch.setattr(config_module.importlib.util, "find_spec", find_spec)
+    with caplog.at_level(logging.WARNING, logger=config_module.__name__):
+        config_module.HindsightConfig.from_env()
+
+    assert not any("OpenVINO ONNX embeddings provider configured" in record.message for record in caplog.records)
+
+
+@pytest.mark.parametrize("revision,expected", [(None, None), ("", None), ("012345abcdef", "012345abcdef")])
+def test_onnx_model_revision_and_openvino_settings_come_from_env(monkeypatch, revision, expected):
+    from hindsight_api.config import HindsightConfig
+
+    monkeypatch.setenv("HINDSIGHT_API_LLM_PROVIDER", "mock")
+    monkeypatch.setenv("HINDSIGHT_API_EMBEDDINGS_PROVIDER", "onnx")
+    if revision is None:
+        monkeypatch.delenv("HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_REVISION", raising=False)
+    else:
+        monkeypatch.setenv("HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_REVISION", revision)
+    monkeypatch.setenv("HINDSIGHT_API_EMBEDDINGS_ONNX_OPENVINO_DEVICE", "CPU")
+    monkeypatch.setenv("HINDSIGHT_API_EMBEDDINGS_ONNX_OPENVINO_CACHE_DIR", "/models/openvino-cache")
+
+    config = HindsightConfig.from_env()
+
+    assert config.embeddings_onnx_model_revision == expected
+    assert config.embeddings_openvino_device == "CPU"
+    assert config.embeddings_openvino_cache_dir == "/models/openvino-cache"

@@ -1,6 +1,7 @@
 """Tests for the ONNX Runtime reranker provider (issue #5567)."""
 
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -11,6 +12,7 @@ import pytest
 from hindsight_api.config import clear_config_cache
 from hindsight_api.engine import cross_encoder
 from hindsight_api.engine.cross_encoder import OnnxCrossEncoder, RerankTimeoutError, create_cross_encoder_from_env
+from hindsight_api.engine.embeddings import _OpenVinoExecutionSession
 
 
 @pytest.fixture
@@ -104,10 +106,31 @@ async def test_predict_runs_on_the_executor_and_handles_empty_input():
     OnnxCrossEncoder._executor.shutdown()
 
 
-@pytest.mark.parametrize("kwargs", [{"batch_size": 0}, {"threads": -1}])
+@pytest.mark.parametrize(
+    "kwargs", [{"batch_size": 0}, {"threads": -1}, {"device": "cuda"}, {"device": "openvino", "openvino_device": " "}]
+)
 def test_invalid_settings_fail_fast(kwargs):
     with pytest.raises(ValueError):
         OnnxCrossEncoder(**kwargs)
+
+
+@pytest.mark.parametrize("target", ["AUTO", "AUTO:GPU", "GPU.invalid", "MULTI:GPU,CPU", "NPU"])
+def test_implicit_or_composite_openvino_devices_are_rejected(target):
+    with pytest.raises(ValueError, match="explicitly select"):
+        OnnxCrossEncoder(device="openvino", openvino_device=target)
+
+
+def test_unused_openvino_device_does_not_block_cpu():
+    encoder = OnnxCrossEncoder(openvino_device="AUTO")
+    assert encoder.device == "cpu"
+
+
+def test_empty_openvino_target_from_environment_is_rejected(monkeypatch, _fresh_config):
+    monkeypatch.setenv("HINDSIGHT_API_RERANKER_PROVIDER", "onnx")
+    monkeypatch.setenv("HINDSIGHT_API_RERANKER_ONNX_DEVICE", "openvino")
+    monkeypatch.setenv("HINDSIGHT_API_RERANKER_ONNX_OPENVINO_DEVICE", "")
+    with pytest.raises(ValueError, match="OpenVINO device must not be empty"):
+        create_cross_encoder_from_env()
 
 
 @pytest.mark.asyncio
@@ -145,6 +168,10 @@ def test_factory_reads_primary_and_indexed_onnx_settings(monkeypatch, _fresh_con
     monkeypatch.setenv("HINDSIGHT_API_RERANKER_ONNX_TOKENIZER_NAME_OR_PATH", "/models/kure")
     monkeypatch.setenv("HINDSIGHT_API_RERANKER_ONNX_BATCH_SIZE", "8")
     monkeypatch.setenv("HINDSIGHT_API_RERANKER_ONNX_THREADS", "2")
+    monkeypatch.setenv("HINDSIGHT_API_RERANKER_ONNX_DEVICE", "openvino")
+    monkeypatch.setenv("HINDSIGHT_API_RERANKER_ONNX_OPENVINO_DEVICE", "gpu.1")
+    monkeypatch.setenv("HINDSIGHT_API_RERANKER_ONNX_OPENVINO_CACHE_DIR", "/models/cache")
+    monkeypatch.setenv("HINDSIGHT_API_RERANKER_ONNX_MODEL_REVISION", "fixed-revision")
     monkeypatch.setenv("HINDSIGHT_API_RERANKER_1_PROVIDER", "onnx")
     monkeypatch.setenv("HINDSIGHT_API_RERANKER_1_ONNX_MODEL_ID", "BAAI/bge-reranker-base")
 
@@ -154,11 +181,20 @@ def test_factory_reads_primary_and_indexed_onnx_settings(monkeypatch, _fresh_con
     assert primary.model_path == "/models/kure/model.onnx"
     assert primary.tokenizer_name_or_path == "/models/kure"
     assert (primary.batch_size, primary.threads) == (8, 2)
+    assert primary.device == "openvino"
+    assert primary.openvino_device == "GPU.1"
+    assert primary.openvino_cache_dir == "/models/cache"
+    assert primary.model_revision == "fixed-revision"
     assert primary.retry_policy is None
     # Indexed members inherit nothing from the primary.
     assert fallback.model_id == "BAAI/bge-reranker-base"
     assert fallback.model_path is None
     assert fallback.batch_size == 32
+
+    assert fallback.device == "cpu"
+    assert fallback.openvino_device == "GPU.0"
+    assert fallback.openvino_cache_dir is None
+    assert fallback.model_revision is None
 
 
 def test_budget_exhaustion_returns_what_was_scored(monkeypatch):
@@ -175,3 +211,173 @@ def test_budget_exhaustion_returns_what_was_scored(monkeypatch):
 
 def test_zero_timeout_disables_the_budget():
     assert _encoder(batch_size=1, timeout=0)._predict_sync(PAIRS) == [3.0, 9.0, 1.0, 7.0, 5.0]
+
+
+@pytest.mark.asyncio
+async def test_openvino_initialize_forwards_configuration_and_preserves_raw_logits(caplog):
+    events = []
+    compile_threads = []
+    core = SimpleNamespace(
+        get_property=MagicMock(side_effect=lambda *_: events.append("device") or "Intel(R) Iris(R) Xe Graphics"),
+        get_available_devices=MagicMock(return_value=["CPU", "GPU.0"]),
+    )
+    fake_ov = SimpleNamespace(Core=MagicMock(return_value=core))
+    tokenizer_loader = MagicMock(return_value=FakePairTokenizer())
+    fake_transformers = SimpleNamespace(AutoTokenizer=SimpleNamespace(from_pretrained=tokenizer_loader))
+    download = MagicMock(side_effect=lambda **_: events.append("download") or "/hf/reranker")
+    fake_hf = SimpleNamespace(snapshot_download=download)
+    session = FakeSession(labels=2)
+    session.device_name = "Intel(R) Iris(R) Xe Graphics"
+    session.execution_devices = ("GPU.0",)
+
+    def compile_session(*args):
+        compile_threads.append(threading.get_ident())
+        return session
+
+    encoder = OnnxCrossEncoder(
+        model_id="hindsight-ai/hs-rerank-1",
+        model_revision="6bc7caf42bfcd5873ed76309cd0785cb1f550f51",
+        device="openvino",
+        openvino_device="gpu.0",
+        openvino_cache_dir="/models/openvino-cache",
+    )
+    with (
+        patch.dict(
+            sys.modules,
+            {
+                "openvino": fake_ov,
+                "transformers": fake_transformers,
+                "huggingface_hub": fake_hf,
+                "onnxruntime": None,
+            },
+        ),
+        patch.object(_OpenVinoExecutionSession, "compile", side_effect=compile_session) as compile_mock,
+    ):
+        await encoder.initialize()
+
+    assert events == ["device", "download"]
+    core.get_property.assert_called_once_with("GPU.0", "FULL_DEVICE_NAME")
+    download.assert_called_once_with(
+        repo_id="hindsight-ai/hs-rerank-1",
+        allow_patterns=["onnx/model.onnx", "onnx/model.onnx_data"],
+        revision="6bc7caf42bfcd5873ed76309cd0785cb1f550f51",
+    )
+    tokenizer_loader.assert_called_once_with(
+        "hindsight-ai/hs-rerank-1", revision="6bc7caf42bfcd5873ed76309cd0785cb1f550f51"
+    )
+    compile_mock.assert_called_once_with(
+        core,
+        "/hf/reranker/onnx/model.onnx",
+        "GPU.0",
+        "/models/openvino-cache",
+        "Intel(R) Iris(R) Xe Graphics",
+    )
+    assert compile_threads != [threading.get_ident()]
+    assert "Intel(R) Iris(R) Xe Graphics" in caplog.text
+    assert "execution devices: ('GPU.0',)" in caplog.text
+    assert encoder._predict_sync(PAIRS) == [3.0, 9.0, 1.0, 7.0, 5.0]
+
+
+@pytest.mark.asyncio
+async def test_openvino_compile_failure_never_falls_back_to_onnxruntime():
+    core = SimpleNamespace(
+        get_property=MagicMock(return_value="Intel(R) Iris(R) Xe Graphics"),
+        get_available_devices=MagicMock(return_value=["GPU.0"]),
+    )
+    fake_ov = SimpleNamespace(Core=MagicMock(return_value=core))
+    fake_transformers = SimpleNamespace(
+        AutoTokenizer=SimpleNamespace(from_pretrained=MagicMock(return_value=FakePairTokenizer()))
+    )
+    fake_ort = SimpleNamespace(InferenceSession=MagicMock())
+    encoder = OnnxCrossEncoder(
+        model_path="/models/r/model.onnx",
+        tokenizer_name_or_path="/models/r",
+        device="openvino",
+    )
+    with (
+        patch.dict(sys.modules, {"openvino": fake_ov, "transformers": fake_transformers, "onnxruntime": fake_ort}),
+        patch.object(_OpenVinoExecutionSession, "compile", side_effect=RuntimeError("GPU compile failed")),
+    ):
+        with pytest.raises(RuntimeError, match="never falls back to CPU implicitly"):
+            await encoder.initialize()
+
+    fake_ort.InferenceSession.assert_not_called()
+    assert encoder._session is None
+
+
+@pytest.mark.asyncio
+async def test_unavailable_openvino_target_fails_before_model_download():
+    core = SimpleNamespace(
+        get_property=MagicMock(side_effect=RuntimeError("GPU missing")),
+        get_available_devices=MagicMock(return_value=["CPU"]),
+    )
+    fake_ov = SimpleNamespace(Core=MagicMock(return_value=core))
+    fake_transformers = SimpleNamespace(
+        AutoTokenizer=SimpleNamespace(from_pretrained=MagicMock(return_value=FakePairTokenizer()))
+    )
+    download = MagicMock()
+    encoder = OnnxCrossEncoder(device="openvino")
+    with patch.dict(
+        sys.modules,
+        {
+            "openvino": fake_ov,
+            "transformers": fake_transformers,
+            "huggingface_hub": SimpleNamespace(snapshot_download=download),
+        },
+    ):
+        with pytest.raises(RuntimeError, match="unavailable before model loading"):
+            await encoder.initialize()
+
+    download.assert_not_called()
+    fake_transformers.AutoTokenizer.from_pretrained.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tokenizer_name_or_path", "model_revision", "tokenizer_revision"),
+    [
+        (None, "fixed-revision", "fixed-revision"),
+        ("", "fixed-revision", "fixed-revision"),
+        ("separate/tokenizer", "fixed-revision", None),
+        (None, None, None),
+    ],
+)
+async def test_model_revision_pins_download_and_only_the_shared_tokenizer_repo(
+    tokenizer_name_or_path, model_revision, tokenizer_revision
+):
+    entries = {}
+    options = SimpleNamespace(
+        enable_cpu_mem_arena=True, intra_op_num_threads=0, add_session_config_entry=entries.__setitem__
+    )
+    fake_ort = SimpleNamespace(
+        SessionOptions=lambda: options,
+        InferenceSession=MagicMock(return_value=FakeSession()),
+    )
+    tokenizer_loader = MagicMock(return_value=FakePairTokenizer())
+    fake_transformers = SimpleNamespace(AutoTokenizer=SimpleNamespace(from_pretrained=tokenizer_loader))
+    download = MagicMock(return_value="/hf/reranker")
+    encoder = OnnxCrossEncoder(
+        model_id="test/model",
+        tokenizer_name_or_path=tokenizer_name_or_path,
+        model_revision=model_revision,
+    )
+    with patch.dict(
+        sys.modules,
+        {
+            "onnxruntime": fake_ort,
+            "transformers": fake_transformers,
+            "huggingface_hub": SimpleNamespace(snapshot_download=download),
+        },
+    ):
+        await encoder.initialize()
+
+    download.assert_called_once_with(
+        repo_id="test/model",
+        allow_patterns=["onnx/model.onnx", "onnx/model.onnx_data"],
+        revision=model_revision,
+    )
+    tokenizer_path = tokenizer_name_or_path or "test/model"
+    if tokenizer_revision is None:
+        tokenizer_loader.assert_called_once_with(tokenizer_path)
+    else:
+        tokenizer_loader.assert_called_once_with(tokenizer_path, revision=tokenizer_revision)

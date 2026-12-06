@@ -1628,15 +1628,20 @@ export HINDSIGHT_API_RERANKER_PROVIDER=flashrank
 
 </ProviderSetup>
 
-### ONNX Runtime {#reranker-onnx}
+### ONNX Runtime / OpenVINO {#reranker-onnx}
 
-Any cross-encoder exported to ONNX, in the API process, without PyTorch.
+Any cross-encoder exported to ONNX, in the API process, without PyTorch. Execution uses ONNX Runtime on CPU by default, or pure OpenVINO with `HINDSIGHT_API_RERANKER_ONNX_DEVICE=openvino` and the `local-openvino` dependencies.
+
+Without a failover chain, failure to initialize the explicitly selected OpenVINO target fails startup. With an explicitly configured [reranker failover chain](./configuration#reranker-failover-chain), another member can serve recalls instead. Neither case implicitly converts the OpenVINO member to ONNX Runtime CPU.
 
 <ProviderSetup>
 
 ```bash
 export HINDSIGHT_API_RERANKER_PROVIDER=onnx
 export HINDSIGHT_API_RERANKER_ONNX_MODEL_ID=hindsight-ai/hs-rerank-1   # the default
+# Optional explicit Intel GPU execution (GPU.0 is the default OpenVINO target):
+# export HINDSIGHT_API_RERANKER_ONNX_DEVICE=openvino
+# export HINDSIGHT_API_RERANKER_ONNX_OPENVINO_DEVICE=GPU.0
 ```
 
 On Apple Silicon the `local` provider is usually faster. Every option: [Configuration › Reranker](./configuration#reranker).

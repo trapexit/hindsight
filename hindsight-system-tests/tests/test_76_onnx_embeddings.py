@@ -1,9 +1,10 @@
 """Real ONNX embeddings across retain, background work, recall and replacement.
 
 Opt in with a local multilingual-e5-small snapshot via HINDSIGHT_TEST_ONNX_MODEL_DIR.
-Set HINDSIGHT_TEST_ONNX_CUDA=1 to also exercise CUDA. Explicit GPU runs fail when
-unusable; they never silently skip a missing provider. Only the LLM/reranker are
-scripted through the existing HTTP stub; the tokenizer, ORT, DB and API are real.
+Set HINDSIGHT_TEST_ONNX_CUDA=1 to also exercise CUDA and
+HINDSIGHT_TEST_ONNX_OPENVINO_DEVICE=GPU.0 to exercise OpenVINO. Explicit GPU runs
+fail when unusable; they never silently skip a missing provider. Only the LLM/reranker
+are scripted through HTTP; tokenizer, execution backend, DB and API are real.
 """
 
 import os
@@ -20,8 +21,12 @@ from hindsight_system_tests.payloads import consolidation, extracted, fact
 from hindsight_system_tests.server import HindsightServer
 
 MODEL_DIR = os.environ.get("HINDSIGHT_TEST_ONNX_MODEL_DIR")
-DEVICES = ["cpu", "cuda"] if os.environ.get("HINDSIGHT_TEST_ONNX_CUDA") == "1" else ["cpu"]
-pytestmark = pytest.mark.skipif(not MODEL_DIR, reason="requires local E5 ONNX model; see CUDA ONNX recipe README")
+DEVICES = (
+    ["cpu"]
+    + (["cuda"] if os.environ.get("HINDSIGHT_TEST_ONNX_CUDA") == "1" else [])
+    + (["openvino"] if os.environ.get("HINDSIGHT_TEST_ONNX_OPENVINO_DEVICE") else [])
+)
+pytestmark = pytest.mark.skipif(not MODEL_DIR, reason="requires local ONNX model; see the backend recipe README")
 
 
 @pytest.fixture(params=DEVICES)
@@ -33,12 +38,24 @@ def onnx_server(request, stub_server, tmp_path) -> Iterator[HindsightServer]:
         extra_env={
             "UV_NO_SYNC": "1",
             "HINDSIGHT_API_EMBEDDINGS_PROVIDER": "onnx",
+            "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID": os.environ.get(
+                "HINDSIGHT_TEST_ONNX_MODEL_ID", "intfloat/multilingual-e5-small"
+            ),
             "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH": str(root / "onnx/model.onnx"),
             "HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH": str(root),
+            "HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX": os.environ.get("HINDSIGHT_TEST_ONNX_QUERY_PREFIX", "query: "),
+            "HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX": os.environ.get(
+                "HINDSIGHT_TEST_ONNX_PASSAGE_PREFIX", "passage: "
+            ),
             "HINDSIGHT_API_EMBEDDINGS_ONNX_DEVICE": request.param,
             "HINDSIGHT_API_EMBEDDINGS_ONNX_CUDA_DEVICE_ID": "0",
             "HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE": "2",
             "HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS": "384",
+            "HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING": os.environ.get("HINDSIGHT_TEST_ONNX_POOLING", "mean"),
+            "HINDSIGHT_API_EMBEDDINGS_ONNX_OPENVINO_DEVICE": os.environ.get(
+                "HINDSIGHT_TEST_ONNX_OPENVINO_DEVICE", "GPU.0"
+            ),
+            "HINDSIGHT_API_EMBEDDINGS_ONNX_OPENVINO_CACHE_DIR": str(tmp_path / "openvino-cache"),
         },
     )
     try:

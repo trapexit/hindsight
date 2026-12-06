@@ -168,6 +168,14 @@ local-onnx = [
     "huggingface-hub>=0.20.0",
     "numpy>=1.26.0",
 ]
+local-openvino = [
+    # OpenVINO reads the same ONNX graphs directly; no onnxruntime or IR export is needed.
+    "openvino>=2026.0.0",
+    "transformers>=5.22.1",
+    "tokenizers>=0.23.1,<0.24.0",
+    "huggingface-hub>=0.20.0",
+    "numpy>=1.26.0",
+]
 embedded-db = [
     "pg0-embedded>=0.18.1",
 ]

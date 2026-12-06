@@ -10,6 +10,7 @@ import asyncio
 import contextvars
 import logging
 import os
+import re
 import threading
 import time
 import warnings
@@ -46,10 +47,13 @@ from ..config import (
     DEFAULT_RERANKER_NVIDIA_MODEL,
     DEFAULT_RERANKER_ONNX_BATCH_SIZE,
     DEFAULT_RERANKER_ONNX_CPU_MEM_ARENA,
+    DEFAULT_RERANKER_ONNX_DEVICE,
     DEFAULT_RERANKER_ONNX_FILE,
     DEFAULT_RERANKER_ONNX_MAX_CONCURRENT,
     DEFAULT_RERANKER_ONNX_MAX_TOKENS,
+    DEFAULT_RERANKER_ONNX_MODEL_REVISION,
     DEFAULT_RERANKER_ONNX_THREADS,
+    DEFAULT_RERANKER_OPENVINO_DEVICE,
     DEFAULT_RERANKER_SILICONFLOW_BASE_URL,
     DEFAULT_RERANKER_SILICONFLOW_MODEL,
     DEFAULT_RERANKER_TEI_BATCH_SIZE,
@@ -1424,10 +1428,10 @@ class FlashRankCrossEncoder(CrossEncoderModel):
 
 
 class OnnxCrossEncoder(CrossEncoderModel):
-    """Any cross-encoder exported to ONNX, run in-process with ONNX Runtime.
+    """Any cross-encoder exported to ONNX, run in-process with ONNX Runtime or OpenVINO.
 
-    The reranking twin of ``OnnxEmbeddings``: an ``onnxruntime`` session for the graph
-    and ``AutoTokenizer`` for the tokenizer, so models outside FlashRank's catalog run
+    The reranking twin of ``OnnxEmbeddings``: a session for the graph and
+    ``AutoTokenizer`` for the tokenizer, so models outside FlashRank's catalog run
     without PyTorch or a TEI sidecar. Scores are the model's raw logits, like the
     ``local`` provider, so switching between the two keeps the ranking and the
     downstream sigmoid unchanged.
@@ -1449,8 +1453,13 @@ class OnnxCrossEncoder(CrossEncoderModel):
         max_concurrent: int = DEFAULT_RERANKER_ONNX_MAX_CONCURRENT,
         cpu_mem_arena: bool = DEFAULT_RERANKER_ONNX_CPU_MEM_ARENA,
         timeout: float = DEFAULT_RERANKER_LOCAL_TIMEOUT,
+        device: str = DEFAULT_RERANKER_ONNX_DEVICE,
+        openvino_device: str = DEFAULT_RERANKER_OPENVINO_DEVICE,
+        openvino_cache_dir: str | None = None,
+        model_revision: str | None = DEFAULT_RERANKER_ONNX_MODEL_REVISION,
     ):
         self.model_id = model_id
+        self.model_revision = model_revision.strip() or None if model_revision else None
         self.model_path = model_path
         if model_path and tokenizer_name_or_path is None:
             logger.warning(
@@ -1459,6 +1468,7 @@ class OnnxCrossEncoder(CrossEncoderModel):
                 model_id,
             )
         self.tokenizer_name_or_path = tokenizer_name_or_path or model_id
+        self._tokenizer_uses_model_repo = self.tokenizer_name_or_path == model_id
         self.onnx_file = onnx_file
         self.max_tokens = max_tokens
         if batch_size < 1:
@@ -1468,6 +1478,19 @@ class OnnxCrossEncoder(CrossEncoderModel):
             raise ValueError("ONNX reranker threads must be >= 0 (0 = the native thread cap)")
         self.threads = threads
         self.cpu_mem_arena = cpu_mem_arena
+        if device not in {"cpu", "openvino"}:
+            raise ValueError("ONNX reranker device must be 'cpu' or 'openvino'")
+        self.device = device
+        self.openvino_device = openvino_device.strip().upper()
+        if device == "openvino":
+            if not self.openvino_device:
+                raise ValueError("ONNX reranker OpenVINO device must not be empty")
+            if not re.fullmatch(r"CPU|GPU(?:\.[0-9]+)?", self.openvino_device):
+                raise ValueError(
+                    "ONNX reranker OpenVINO device must explicitly select 'CPU', 'GPU', or 'GPU.<index>'; "
+                    "AUTO, MULTI, HETERO, and other implicit or composite targets are not supported"
+                )
+        self.openvino_cache_dir = openvino_cache_dir.strip() or None if openvino_cache_dir else None
         self.timeout = timeout
         self._session = None
         self._tokenizer = None
@@ -1485,15 +1508,37 @@ class OnnxCrossEncoder(CrossEncoderModel):
         if self._session is not None:
             return
 
-        # Imports transformers; see LOCAL_MODEL_BUILD_LOCK.
+        # Imports transformers; see LOCAL_MODEL_BUILD_LOCK. OpenVINO consumes the
+        # ONNX graph directly, so it needs neither onnxruntime nor a converted IR.
         with LOCAL_MODEL_BUILD_LOCK:
             try:
-                import onnxruntime as ort
+                if self.device == "openvino":
+                    import openvino as ov
+                else:
+                    import onnxruntime as ort
                 from transformers import AutoTokenizer
             except ImportError as exc:
+                if self.device == "openvino":
+                    raise ImportError(
+                        "OpenVINO ONNX reranking requires openvino and transformers. Install with: "
+                        "pip install 'hindsight-api-slim[local-openvino]'"
+                    ) from exc
                 raise ImportError(
                     "onnxruntime and transformers are required for the 'onnx' reranker. "
                     "Install with: pip install 'hindsight-api-slim[local-onnx]'"
+                ) from exc
+
+        # Resolve the explicit physical target before model/tokenizer downloads.
+        # AUTO/MULTI/HETERO are rejected by the constructor: they can silently
+        # execute on CPU when the requested GPU is unavailable.
+        if self.device == "openvino":
+            ov_core = ov.Core()
+            try:
+                openvino_device_name = ov_core.get_property(self.openvino_device, "FULL_DEVICE_NAME")
+            except Exception as exc:
+                raise RuntimeError(
+                    f"ONNX reranker OpenVINO device {self.openvino_device!r} is unavailable before model loading. "
+                    f"Available devices: {ov_core.get_available_devices()}"
                 ) from exc
 
         model_path = self.model_path
@@ -1507,7 +1552,9 @@ class OnnxCrossEncoder(CrossEncoderModel):
                 ) from exc
             # Also fetch the conventional external-weights sidecar of large exports.
             snapshot_dir = snapshot_download(
-                repo_id=self.model_id, allow_patterns=[self.onnx_file, f"{self.onnx_file}_data"]
+                repo_id=self.model_id,
+                allow_patterns=[self.onnx_file, f"{self.onnx_file}_data"],
+                revision=self.model_revision,
             )
             model_path = os.path.join(snapshot_dir, self.onnx_file)
 
@@ -1520,17 +1567,48 @@ class OnnxCrossEncoder(CrossEncoderModel):
         )
         # Imports transformers; see LOCAL_MODEL_BUILD_LOCK.
         with LOCAL_MODEL_BUILD_LOCK:
-            self._tokenizer = AutoTokenizer.from_pretrained(self.tokenizer_name_or_path)
-        session_options = ort.SessionOptions()
-        # The arena caches freed activation blocks and never returns them, so RSS would
-        # hold the largest batch's high-water mark forever (same as FlashRank/OnnxEmbeddings).
-        session_options.enable_cpu_mem_arena = self.cpu_mem_arena
-        # Idle worker threads otherwise busy-wait for the next op; measured ~1 core of
-        # burn per pass for no latency gain on a 300-candidate rerank.
-        bound_onnx_session(session_options, self.threads)
-        self._session = ort.InferenceSession(
-            model_path, sess_options=session_options, providers=["CPUExecutionProvider"]
-        )
+            if self.model_revision is None or not self._tokenizer_uses_model_repo:
+                tokenizer = AutoTokenizer.from_pretrained(self.tokenizer_name_or_path)
+            else:
+                tokenizer = AutoTokenizer.from_pretrained(self.tokenizer_name_or_path, revision=self.model_revision)
+        if self.device == "openvino":
+            # Imported lazily: embeddings' search imports reach back to this module.
+            from .embeddings import _OpenVinoExecutionSession
+
+            try:
+                # Graph parsing and GPU compilation can take seconds and must not
+                # block the event loop. Device errors are fatal: no CPU fallback.
+                session = await asyncio.to_thread(
+                    _OpenVinoExecutionSession.compile,
+                    ov_core,
+                    model_path,
+                    self.openvino_device,
+                    self.openvino_cache_dir,
+                    openvino_device_name,
+                )
+            except Exception as exc:
+                raise RuntimeError(
+                    f"ONNX reranker OpenVINO session initialization failed for device {self.openvino_device!r}. "
+                    "Check the model, Intel GPU userspace, driver and device visibility. "
+                    "OpenVINO never falls back to CPU implicitly."
+                ) from exc
+            logger.info(
+                "Reranker: OpenVINO compiled for %s (%s; execution devices: %s)",
+                self.openvino_device,
+                session.device_name,
+                session.execution_devices,
+            )
+        else:
+            session_options = ort.SessionOptions()
+            # The arena caches freed activation blocks and never returns them, so RSS would
+            # hold the largest batch's high-water mark forever (same as FlashRank/OnnxEmbeddings).
+            session_options.enable_cpu_mem_arena = self.cpu_mem_arena
+            # Idle worker threads otherwise busy-wait for the next op; measured ~1 core of
+            # burn per pass for no latency gain on a 300-candidate rerank.
+            bound_onnx_session(session_options, self.threads)
+            session = ort.InferenceSession(model_path, sess_options=session_options, providers=["CPUExecutionProvider"])
+        self._tokenizer = tokenizer
+        self._session = session
 
         assert_finite_local_output(
             self._predict_sync([("hindsight startup probe", "hindsight startup probe")]),
@@ -2428,6 +2506,10 @@ def _create_cross_encoder_backend(member: RerankerMemberConfig) -> CrossEncoderM
             threads=onnx.threads,
             max_concurrent=onnx.max_concurrent,
             cpu_mem_arena=onnx.cpu_mem_arena,
+            device=onnx.device,
+            openvino_device=onnx.openvino_device,
+            openvino_cache_dir=onnx.openvino_cache_dir,
+            model_revision=onnx.model_revision,
             timeout=onnx.timeout,
         )
     elif provider == "litellm":
