@@ -1,0 +1,36 @@
+name: hindsight-xpu
+# Example: run Hindsight with Intel XPU acceleration for in-process local
+# embedding and reranker models.
+#
+# Quick start:
+#   export HINDSIGHT_API_LLM_API_KEY=sk-xxx
+#   docker compose -f docker/docker-compose/xpu/docker-compose.yaml up --build
+
+services:
+  hindsight:
+    stop_grace_period: 75s
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        HINDSIGHT_VERSION: ${HINDSIGHT_VERSION:-latest}
+        PYTORCH_XPU_INDEX: https://download.pytorch.org/whl/xpu
+    container_name: hindsight-xpu
+    ports:
+      - "8888:8888"
+      - "9999:9999"
+    environment:
+      HINDSIGHT_API_LLM_PROVIDER: ${HINDSIGHT_API_LLM_PROVIDER:-openai}
+      HINDSIGHT_API_LLM_API_KEY: ${HINDSIGHT_API_LLM_API_KEY:-}
+      HINDSIGHT_API_EMBEDDINGS_PROVIDER: local
+      HINDSIGHT_API_RERANKER_PROVIDER: local
+    volumes:
+      - pg_data:/home/hindsight/.pg0
+    group_add:
+      - "${RENDER_GID:-0}"
+    devices:
+      # Match upstream CUDA's default host GPU device for portable Compose.
+      - "${RENDER_NODE:-/dev/dri/renderD128}:/dev/dri/renderD128"
+
+volumes:
+  pg_data:
